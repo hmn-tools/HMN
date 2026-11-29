@@ -6,6 +6,8 @@ Update the server and the iPhone app together.
 
 ### Before you update
 
+- The button at the top of Today that opens Settings is a menu icon, not the filter sliders.
+
 - After a matching pin, the phone could still fail a second TLS hostname check when the address was an IP (the private certificate names localhost). It then said "The phone could not open a secure connection to your HMN." The app now completes TLS itself and checks only the pin, so a Tailscale or LAN address works without a new certificate.
 
 - Pairing names the real failure instead of always saying "Your HMN did not answer." A cancelled pin, a timeout, an unreachable address, and a TLS failure each have their own sentence. A fingerprint pasted with spaces or colons still matches. When the pin matches, the app accepts that certificate even if default hostname evaluation would refuse it.

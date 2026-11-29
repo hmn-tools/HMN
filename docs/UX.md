@@ -119,7 +119,7 @@ The phone uses a custom tab bar, not the system one.
 | Projects | Projects in the graph. |
 | Agents | Proposals. Shield glyph. A teal square sits on the icon when a proposal is pending. |
 
-The wordmark at the top of Today opens Settings. Entity rows push a detail screen. There is no hamburger, no search field on Today, and no notification centre.
+A menu button at the top of Today opens Settings. A search button sits beside it when the phone is paired. Entity rows push a detail screen. There is no notification centre.
 
 Browse of the other types (areas, goals, notes, events, places, assets, sources, habits) is a list in Settings called "The graph". It uses the same row and the same detail screen as People and Projects. An owner habit uses that editor: a monthly habit has a day of the month (1 to 28). A routine for a child is still made in Projects > Family.
 

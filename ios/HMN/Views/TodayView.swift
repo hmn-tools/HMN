@@ -123,7 +123,7 @@ struct TodayView: View {
                 .accessibilityLabel("Search")
             }
             Button { session.showSettings = true } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "line.3.horizontal")
                     .font(.body.weight(.medium))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
