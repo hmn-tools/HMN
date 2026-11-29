@@ -2,7 +2,7 @@
  * The fridge: the household's shared glance, on an e-ink panel. It reads the Household tier, through the same
  * policy layer as every reader, so the views here are already filtered. It changes by the time of day, and its
  * image name changes only when its picture changes, so a slow colour panel does not flash for nothing.
- * The layout follows Garden on the phone and the iOS widget: a header with the mark, four card segments, and
+ * The layout follows Garden on the phone and the iOS widget: a header with the mark, four card segments, a compact seven-day row under them, and
  * a dark focus pane for this moment. Colour is for marks, rails, and the one band — not for the words.
  * docs/ONTOLOGY.md, section 5.3, has the design.
  */
@@ -31,7 +31,7 @@ export type FridgeScreenId = (typeof FRIDGE_SCREENS)[number];
 export type FridgeMark = "now" | "due" | "left" | "list" | "open";
 
 export type FridgeItem = { time: string; text: string; detail?: string; mark?: FridgeMark };
-export type FridgePaneId = "focus" | "today" | "week" | "tonight" | "tomorrow" | "routines" | "todo" | "list";
+export type FridgePaneId = "focus" | "today" | "week" | "tonight" | "tomorrow" | "routines" | "todo" | "list" | "coming";
 export type FridgePane = {
   id: FridgePaneId;
   label: string;
@@ -46,12 +46,24 @@ export type FridgePane = {
   accent?: "yellow";
 };
 
+/** One day in the compact week row: a letter, the date, and a short cue — not the full event card. */
+export type FridgeWeekDay = {
+  key: string;
+  weekday: string;
+  date: string;
+  today?: boolean;
+  items: FridgeItem[];
+  count: number;
+};
+
 export type FridgeScreen = {
   id: FridgeScreenId;
   title: string;
   date_label: string;
   panes: FridgePane[];
   entity_ids: string[];
+  /** The next seven days, including today, as a horizon under the four quarters. */
+  week_days?: FridgeWeekDay[];
   /** A member pairing code that the owner put on the fridge. It takes the whole panel while it lasts. */
   pairing?: { payload: string; name: string | null; until: string };
 };
@@ -191,26 +203,13 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
         : listPane() ?? { id: "todo", label: "To do today", tone: "light", items: [], empty: "Caught up." },
     ];
   } else if (id === "week") {
-    const week = [...events, ...tasks]
-      .filter((item) => !fixtureKinds.has(item.kind ?? ""))
-      .filter((item) => {
-        const key = dueDateKey(item.due_at!, timeZone);
-        return key >= today && key <= dayKey(now, timeZone, 6);
-      })
-      .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
-    const packed: EntityView[] = [];
-    const seen = new Set<string>();
-    for (let offset = 0; offset <= 6; offset++) {
-      const first = week.find((item) => dueDateKey(item.due_at!, timeZone) === dayKey(now, timeZone, offset));
-      if (first) {
-        packed.push(first);
-        seen.add(first.id);
-      }
-    }
-    for (const item of week) if (!seen.has(item.id)) packed.push(item);
-    const todayItems = packed.filter((item) => on(item, today) || (item.type === "task" && dueDateKey(item.due_at!, timeZone) <= today));
-    const later = packed.filter((item) => !todayItems.includes(item));
-    const focusItem = todayItems[0] ?? later[0];
+    const todayItems = [...events.filter((item) => on(item, today) && !fixtureKinds.has(item.kind ?? "")), ...tasks.filter((item) => dueDateKey(item.due_at!, timeZone) <= today)].sort((a, b) =>
+      String(a.due_at).localeCompare(String(b.due_at)),
+    );
+    const tomorrowItems = [...events.filter((item) => on(item, tomorrow) && !fixtureKinds.has(item.kind ?? "")), ...tasks.filter((item) => on(item, tomorrow))].sort((a, b) =>
+      String(a.due_at).localeCompare(String(b.due_at)),
+    );
+    const focusItem = todayItems[0] ?? tomorrowItems[0];
     const focus = focusItem
       ? focusFrom(
           focusItem,
@@ -218,16 +217,16 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
             ? focusItem.type === "task"
               ? "Due today"
               : "Today"
-            : dayName(focusItem, timeZone),
+            : "Tomorrow",
           focusItem.type === "task" && dueDateKey(focusItem.due_at!, timeZone) <= today ? "due" : "open",
         )
       : emptyFocus("A clear week.");
-    const laterRows = later.filter((item) => item.id !== focusItem?.id).map((item) => itemOf(item, undefined, dayAndClock(item, timeZone)));
     const restToday = todayItems.filter((item) => item.id !== focusItem?.id).map((item) => itemOf(item, item.type === "task" ? "due" : undefined, clock(item, timeZone) || ""));
+    const tomorrowRows = tomorrowItems.filter((item) => item.id !== focusItem?.id).map((item) => itemOf(item, early(item) ? "now" : undefined));
     panes = [
       focus,
-      { id: "week", label: "This week", tone: "light", items: fitItems(laterRows, PANE_ROWS), empty: "A clear week." },
-      { id: "today", label: "Also today", tone: "light", items: fitItems(restToday, PANE_ROWS), empty: "Nothing else today." },
+      { id: "today", label: "Today", tone: "light", items: fitItems(restToday, PANE_ROWS), empty: "Nothing else today." },
+      { id: "tomorrow", label: "Tomorrow", tone: "light", items: fitItems(tomorrowRows, PANE_ROWS), empty: "Nothing early tomorrow." },
       listPane() ?? routinePane() ?? { id: "todo", label: "To do", tone: "light", items: [], empty: "Caught up." },
     ];
   } else if (id === "evening") {
@@ -247,8 +246,9 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
       : next[0]
         ? focusFrom(next[0], "Tomorrow", early(next[0]) ? "now" : "open")
         : emptyFocus("Nothing later tonight.");
-    // Tomorrow's first start always has a row in the Tomorrow pane, even when leftover tasks or a list compete.
-    const tomorrowRows = next.map((item) => itemOf(item, early(item) ? "now" : undefined));
+    // Tomorrow keeps its other starts. The item already in the focus pane is not repeated here.
+    const focusId = current?.id ?? (!current && next[0] ? next[0].id : undefined);
+    const tomorrowRows = next.filter((item) => item.id !== focusId).map((item) => itemOf(item, early(item) ? "now" : undefined));
     const todoRows = undone.map((item) => itemOf(item, "due", ""));
     const routinesP = routinePane();
     const listP = listPane();
@@ -295,12 +295,15 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
     ];
   }
 
+  const week_days = buildWeekDays(all, links, now, timeZone, fixtureKinds);
+  const filled = fillComingUp(panes, all, links, now, timeZone, fixtureKinds, used, today, tomorrow, focusFrom, itemOf);
   return {
     id,
     title: TITLES[id],
     date_label,
-    panes,
+    panes: filled,
     entity_ids: [...new Set(used)],
+    week_days,
   };
 }
 
@@ -389,6 +392,127 @@ function label(item: EntityView, links: SourcedLink[]): string {
   return names.length ? `${names.join(", ")} · ${item.title}` : item.title;
 }
 
+const EMPTY_FOCUS = new Set(["A free morning.", "A clear week.", "Nothing later tonight.", "Nothing early tomorrow."]);
+const HORIZON_DAYS = 21;
+
+type HorizonRow = { item: EntityView; key: string; kind: "event" | "task" | "habit" };
+
+function dayParts(now: Date, timeZone: string, offset: number): { key: string; weekday: string; day: string } {
+  const key = dayKey(now, timeZone, offset);
+  const zone = zoned(new Date(`${key}T12:00:00Z`), timeZone);
+  return { key, weekday: zone.weekday, day: zone.day };
+}
+
+function inRange(key: string, start: string, end: string): boolean {
+  return key >= start && key <= end;
+}
+
+/** Events, dated tasks, and due habits from today through a later day, already filtered to this reader's views. */
+function horizonRows(all: EntityView[], now: Date, timeZone: string, fixtureKinds: Set<string>, fromKey: string, toKey: string): HorizonRow[] {
+  const rows: HorizonRow[] = [];
+  for (const item of all) {
+    if (item.type === "event" && item.due_at && !eventOver(item, now, timeZone, fixtureKinds.has(item.kind ?? ""))) {
+      const key = dueDateKey(item.due_at, timeZone);
+      if (inRange(key, fromKey, toKey)) rows.push({ item, key, kind: "event" });
+    } else if (isTaskRow(item) && item.status === "open" && item.due_at) {
+      const key = dueDateKey(item.due_at, timeZone);
+      if (inRange(key, fromKey, toKey)) rows.push({ item, key, kind: "task" });
+    } else if (item.type === "habit" && item.status !== "paused") {
+      const start = new Date(`${fromKey}T12:00:00Z`);
+      const end = new Date(`${toKey}T12:00:00Z`);
+      for (let at = new Date(start); at.getTime() <= end.getTime(); at.setUTCDate(at.getUTCDate() + 1)) {
+        const key = at.toISOString().slice(0, 10);
+        const parts = zoned(new Date(`${key}T12:00:00Z`), timeZone);
+        if (habitDue(item.properties, { weekday: parts.weekday, day: parts.day })) rows.push({ item, key, kind: "habit" });
+      }
+    }
+  }
+  return rows.sort((a, b) => a.key.localeCompare(b.key) || String(a.item.due_at ?? "").localeCompare(String(b.item.due_at ?? "")) || a.item.title.localeCompare(b.item.title));
+}
+
+function buildWeekDays(all: EntityView[], links: SourcedLink[], now: Date, timeZone: string, fixtureKinds: Set<string>): FridgeWeekDay[] {
+  const today = zoned(now, timeZone).dateKey;
+  const end = dayKey(now, timeZone, 6);
+  const rows = horizonRows(all, now, timeZone, fixtureKinds, today, end);
+  const days: FridgeWeekDay[] = [];
+  for (let offset = 0; offset <= 6; offset++) {
+    const parts = dayParts(now, timeZone, offset);
+    const onDay = rows.filter((row) => row.key === parts.key);
+    days.push({
+      key: parts.key,
+      weekday: parts.weekday,
+      date: String(Number(parts.day)),
+      today: offset === 0,
+      items: onDay.slice(0, 2).map((row) => ({
+        time: "",
+        text: label(row.item, links),
+        mark: row.kind === "task" || row.kind === "habit" ? "due" : undefined,
+      })),
+      count: onDay.length,
+    });
+  }
+  return days;
+}
+
+function isEmptyFocus(pane: FridgePane): boolean {
+  return pane.id === "focus" && pane.items.length === 0 && (pane.kicker === "HMN" || !pane.title || EMPTY_FOCUS.has(pane.title));
+}
+
+function comingItems(
+  rows: HorizonRow[],
+  links: SourcedLink[],
+  timeZone: string,
+  itemOf: (item: EntityView, mark: FridgeMark | undefined, time?: string) => FridgeItem,
+): FridgeItem[] {
+  return rows.map((row) => {
+    const mark: FridgeMark | undefined = row.kind === "task" || row.kind === "habit" ? "due" : undefined;
+    const time = row.kind === "habit" || !row.item.due_at ? rowWeekday(row.key, timeZone) : dayAndClock(row.item, timeZone);
+    return itemOf(row.item, mark, time);
+  });
+}
+
+function rowWeekday(key: string, timeZone: string): string {
+  return zoned(new Date(`${key}T12:00:00Z`), timeZone).weekday;
+}
+
+/**
+ * When the next 48 hours are thin, do not leave empty quarters. Promote the next household item into the
+ * focus pane, and give one empty light pane the later items as Coming up.
+ */
+function fillComingUp(
+  panes: FridgePane[],
+  all: EntityView[],
+  links: SourcedLink[],
+  now: Date,
+  timeZone: string,
+  fixtureKinds: Set<string>,
+  used: string[],
+  today: string,
+  tomorrow: string,
+  focusFrom: (item: EntityView, kicker: string, mark: FridgeMark, subtitle?: string) => FridgePane,
+  itemOf: (item: EntityView, mark: FridgeMark | undefined, time?: string) => FridgeItem,
+): FridgePane[] {
+  const nextEnd = dayKey(now, timeZone, HORIZON_DAYS);
+  const unused = () => horizonRows(all, now, timeZone, fixtureKinds, today, nextEnd).filter((row) => !used.includes(row.item.id));
+  const next = unused()[0];
+  if (panes[0] && isEmptyFocus(panes[0]) && next) {
+    const kicker = next.key === today ? (next.kind === "task" || next.kind === "habit" ? "Due today" : "Today") : rowWeekday(next.key, timeZone);
+    const mark: FridgeMark = next.kind === "task" || next.kind === "habit" ? "due" : "open";
+    panes[0] = focusFrom(next.item, kicker, mark);
+  }
+  const later = unused().filter((row) => row.key > tomorrow);
+  if (!later.length) return panes;
+  const coming: FridgePane = {
+    id: "coming",
+    label: "Coming up",
+    tone: "light",
+    items: fitItems(comingItems(later, links, timeZone, itemOf), PANE_ROWS),
+  };
+  const emptyAt = panes.findIndex((pane, index) => index > 0 && pane.items.length === 0);
+  if (emptyAt >= 0) panes[emptyAt] = coming;
+  return panes;
+}
+
 // ---- drawing --------------------------------------------------------------------------------------
 
 const BLACK = 0;
@@ -401,12 +525,14 @@ const HEADER_Y = 10;
 const HEADER_H = 44;
 const BAND_Y = 56;
 const BAND_H = 4;
-const GAP = 12;
-const CARD_Y = 72;
+const GAP = 10;
+const CARD_Y = 68;
 const CARD_R = 16;
 const CARD_PAD = 16;
+const WEEK_H = 64;
+const WEEK_GAP = 8;
 const CARD_W = (OG.width - MARGIN * 3) / 2;
-const CARD_H = (OG.height - CARD_Y - MARGIN - GAP) / 2;
+const CARD_H = (OG.height - CARD_Y - WEEK_H - WEEK_GAP - MARGIN - GAP) / 2;
 
 export type FridgePalette = "bwry" | "bw";
 
@@ -450,6 +576,9 @@ export function renderFridge(screen: FridgeScreen, palette: FridgePalette): Buff
       continue;
     }
     drawPane(canvas, width, height, pane, slot.x, slot.y, CARD_W, CARD_H);
+  }
+  if (screen.week_days?.length) {
+    drawWeekRow(canvas, width, height, screen.week_days, MARGIN, height - MARGIN - WEEK_H, width - MARGIN * 2, WEEK_H);
   }
   return encodeCanvas(canvas, width, height, palette);
 }
@@ -561,7 +690,42 @@ function drawRow(
   }
 }
 
+function drawWeekRow(
+  canvas: Uint8Array,
+  width: number,
+  height: number,
+  days: FridgeWeekDay[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  strokeRoundRect(canvas, width, height, x, y, w, h, 12, BLACK, 2);
+  const inner = 6;
+  const cellW = (w - inner * 2) / Math.max(days.length, 1);
+  days.forEach((day, index) => {
+    const cx = x + inner + cellW * index;
+    const cy = y + 6;
+    const ink = day.today ? WHITE : BLACK;
+    if (day.today) fillRoundRect(canvas, width, height, cx + 2, y + 4, cellW - 4, h - 8, 8, BLACK);
+    const head = `${day.weekday} ${day.date}`;
+    const headW = measure(faces.monoMedium14, head);
+    drawText(canvas, width, height, faces.monoMedium14, head, cx + Math.max(4, (cellW - headW) / 2), cy, ink, cellW - 8);
+    if (!day.count) return;
+    const first = day.items[0]?.text ?? "";
+    const more = day.count > 1 ? ` +${day.count - 1}` : "";
+    const labelY = cy + faces.monoMedium14.height + 4;
+    if (day.items[0]?.mark === "due" || day.items[0]?.mark === "left") {
+      fillRect(canvas, width, height, cx + 6, labelY + 4, 6, 6, day.today ? YELLOW : RED);
+      drawText(canvas, width, height, faces.sansRegular16, first + more, cx + 16, labelY, ink, cellW - 22);
+    } else {
+      drawText(canvas, width, height, faces.sansRegular16, first + more, cx + 6, labelY, ink, cellW - 12);
+    }
+  });
+}
+
 function encodeCanvas(canvas: Uint8Array, width: number, height: number, palette: FridgePalette): Buffer {
+
   if (palette === "bwry") {
     return encodePngIndexed(2, BWRY_INKS, (x, py) => canvas[py * width + x] ?? WHITE, width, height);
   }

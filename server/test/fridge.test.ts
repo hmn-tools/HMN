@@ -253,7 +253,8 @@ test("rows that do not fit are counted, never dropped in silence, and the pictur
     const morning = app.hmn.fridgeScreen(access, "morning");
     const more = morning.panes.flatMap((pane) => pane.items).find((item) => /^\+\d+ more$/.test(item.text));
     expect(more?.text).toMatch(/^\+\d+ more$/);
-    expect(accounted(morning)).toBe(10);
+    // Ten household rows, plus a later demonstration fixture that now has a home in Coming up.
+    expect(accounted(morning)).toBe(11);
     const png = renderFridge(morning, "bwry");
     expect(readPng(png)).toMatchObject({ width: 800, height: 480 });
     expect(png.length).toBeLessThan(90_000);
@@ -330,11 +331,14 @@ test("this week shows the first item of later days before filling today, and lef
     const morning = app.hmn.fridgeScreen(access, "morning");
     const routines = morning.panes.find((pane) => pane.id === "routines")!;
     expect(routines.items[0]).toMatchObject({ time: "Example Kid", text: "Pack the bag", mark: "left" });
-    // 22:00 the same day: tomorrow is Thursday, no event, so the empty line is calm.
+    // 22:00 the same day: tomorrow is Thursday, no event, so the next household date takes the focus.
     clock.now = new Date("2026-12-02T14:00:00.000Z");
     const late = app.hmn.fridgeScreen(access, "quiet");
     const focus = late.panes.find((pane) => pane.id === "focus")!;
-    expect(focus.title).toBe("Nothing early tomorrow.");
+    expect(focus.title).toBe("Example Friday dinner");
+    expect(focus.kicker).toBe("Fri");
+    expect(late.week_days).toHaveLength(7);
+    expect(late.week_days!.some((day) => day.items.some((row) => row.text === "Example Friday dinner"))).toBe(true);
   } finally {
     app.close();
   }
@@ -372,6 +376,58 @@ test("an evening with tonight, tomorrow, routines, and a list still fits the pan
     expect(readPng(png)).toMatchObject({ width: 800, height: 480 });
     expect(png.length).toBeLessThan(90_000);
     expect(readPng(png).counts[3]!).toBeGreaterThan(4_000);
+  } finally {
+    app.close();
+  }
+});
+
+test("a thin evening promotes the next household item, and the week row is a horizon", async () => {
+  // 19:55 in Hong Kong on Sunday 29 November: today's party is over, Tuesday has a monthly habit, and the concert is later.
+  const app = createApp({ dataDir: mkdtempSync(join(tmpdir(), "hmn-fridge-")), kek: randomBytes(32), now: () => new Date("2026-11-29T11:55:00.000Z"), timeZone: "Asia/Hong_Kong" });
+  try {
+    await event(app, "Example birthday", "2026-11-29T07:00:00.000Z", "household");
+    await event(app, "Example concert", "2026-12-10T03:00:00.000Z", "household");
+    await event(app, "Example private dinner", "2026-12-01T10:00:00.000Z", "private");
+    const made = await call(app, "/api/v1/habit", {
+      method: "POST",
+      ...owner(app),
+      body: { title: "Example NexGard", status: "active", tier: "household", properties: { day_of_month: 1 } },
+    });
+    expect(made.status).toBe(201);
+    const key = await pairFridge(app, "41:B4:10:39:A1:94", { ceiling: "household" });
+    const evening = app.hmn.fridgeScreen(displayAccess(app.hmn, key, FRIDGE_IP).access, "evening");
+    const focus = evening.panes.find((pane) => pane.id === "focus")!;
+    expect(focus.title).toBe("Example NexGard");
+    expect(focus.kicker).toBe("Tue");
+    const coming = evening.panes.find((pane) => pane.id === "coming");
+    expect(coming?.items.some((row) => row.text === "Example concert")).toBe(true);
+    const texts = JSON.stringify(evening);
+    expect(texts).not.toContain("Example private dinner");
+    expect(texts).not.toContain("Example birthday");
+    expect(evening.week_days).toHaveLength(7);
+    expect(evening.week_days!.map((day) => day.date)).toEqual(["29", "30", "1", "2", "3", "4", "5"]);
+    const tuesday = evening.week_days!.find((day) => day.date === "1")!;
+    expect(tuesday.items[0]?.text).toBe("Example NexGard");
+    expect(tuesday.count).toBe(1);
+    expect(evening.week_days!.some((day) => day.items.some((row) => row.text === "Example concert"))).toBe(false);
+    const png = renderFridge(evening, "bwry");
+    expect(readPng(png)).toMatchObject({ width: 800, height: 480 });
+    expect(png.length).toBeLessThan(90_000);
+  } finally {
+    app.close();
+  }
+});
+
+test("the evening tomorrow pane does not repeat the event already in the focus pane", async () => {
+  const app = createApp({ dataDir: mkdtempSync(join(tmpdir(), "hmn-fridge-")), kek: randomBytes(32), now: () => new Date("2026-12-02T10:20:00.000Z"), timeZone: "Asia/Hong_Kong" });
+  try {
+    await event(app, "Example school run", "2026-12-02T23:15:00.000Z", "household");
+    await event(app, "Example swim", "2026-12-02T23:45:00.000Z", "household");
+    const key = await pairFridge(app, "41:B4:10:39:A1:95", { ceiling: "household" });
+    const evening = app.hmn.fridgeScreen(displayAccess(app.hmn, key, FRIDGE_IP).access, "evening");
+    expect(evening.panes.find((pane) => pane.id === "focus")?.title).toBe("Example school run");
+    const tomorrow = evening.panes.find((pane) => pane.id === "tomorrow")!;
+    expect(tomorrow.items.map((row) => row.text)).toEqual(["Example swim"]);
   } finally {
     app.close();
   }
