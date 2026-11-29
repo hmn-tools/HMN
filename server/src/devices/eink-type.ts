@@ -61,8 +61,8 @@ export function drawMark(
   for (let gy = 0; gy < mark.size; gy++) {
     for (let gx = 0; gx < mark.size; gx++) {
       if (!bitAt(mark.rows, rowBytes, gx, gy)) continue;
-      const px = x + gx;
-      const py = y + gy;
+      const px = Math.floor(x + gx);
+      const py = Math.floor(y + gy);
       if (px < 0 || py < 0 || px >= width || py >= height) continue;
       canvas[py * width + px] = ink;
     }
@@ -200,8 +200,9 @@ function blitGlyph(
   for (let gy = 0; gy < faceHeight; gy++) {
     for (let gx = 0; gx < g.bmpW; gx++) {
       if (!bitAt(g.rows, rowBytes, gx, gy)) continue;
-      const px = x + g.left + gx;
-      const py = y + gy;
+      // Typed arrays ignore a non-integer index, so a fractional cursor used to draw nothing.
+      const px = Math.floor(x + g.left + gx);
+      const py = Math.floor(y + gy);
       if (px < 0 || py < 0 || px >= width || py >= height) continue;
       canvas[py * width + px] = ink;
     }

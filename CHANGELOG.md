@@ -6,7 +6,7 @@ Update the server and the iPhone app together.
 
 ### Before you update
 
-- The fridge keeps its four cards and adds a seven-day row at the bottom: day letters, dates, and short cues, not the full event. When the next two days are quiet, the focus pane takes the next household item and an empty card becomes Coming up, so later dates (and a monthly habit) are not left off the board.
+- The fridge keeps its four cards and adds a seven-day row at the bottom: day letters, dates, and short cues, not the full event. When the next two days are quiet, the focus pane takes the next household item and an empty card becomes Coming up, so later dates (and a monthly habit) are not left off the board. Day letters in that row now draw correctly, titles drop emoji the panel cannot show, and Coming up's leftover count fits the shorter cards.
 
 - The button at the top of Today that opens Settings is a menu icon, not the filter sliders.
 

@@ -78,6 +78,44 @@ function accounted(screen: FridgeScreen): number {
   return count;
 }
 
+
+/** True when the week strip has ink besides the today fill and the outline — day letters must be visible. */
+/** True when the week strip has type to the right of today's cell, not only a fill and an outline. */
+function weekRowHasLabel(png: Buffer): boolean {
+  const { width, height } = readPng(png);
+  const pixels = pngPixels(png);
+  const y0 = height - 70;
+  let rightBlack = 0;
+  for (let y = y0; y < height - 8; y++) {
+    for (let x = Math.floor(width / 5); x < width - 8; x++) {
+      if (pixels[y * width + x] === 0) rightBlack++;
+    }
+  }
+  return rightBlack > 200;
+}
+
+function pngPixels(png: Buffer): Uint8Array {
+  const { width, height } = readPng(png);
+  const chunks: Buffer[] = [];
+  let at = 8;
+  while (at < png.length) {
+    const length = png.readUInt32BE(at);
+    const type = png.subarray(at + 4, at + 8).toString("latin1");
+    if (type === "IDAT") chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  const rowBytes = Math.ceil(width / 4);
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const byte = raw[y * (rowBytes + 1) + 1 + Math.floor(x / 4)]!;
+      out[y * width + x] = (byte >> ((3 - (x % 4)) * 2)) & 3;
+    }
+  }
+  return out;
+}
+
 async function event(app: App, title: string, due: string, tier: string) {
   const made = await call(app, "/api/v1/event", { method: "POST", ...owner(app), body: { title, due_at: due, status: "upcoming", kind: "appointment", tier } });
   expect(made.status).toBe(201);
@@ -387,6 +425,7 @@ test("a thin evening promotes the next household item, and the week row is a hor
   try {
     await event(app, "Example birthday", "2026-11-29T07:00:00.000Z", "household");
     await event(app, "Example concert", "2026-12-10T03:00:00.000Z", "household");
+    await event(app, "🏖️ Example holidays", "2026-12-14T06:00:00.000Z", "household");
     await event(app, "Example private dinner", "2026-12-01T10:00:00.000Z", "private");
     const made = await call(app, "/api/v1/habit", {
       method: "POST",
@@ -401,6 +440,8 @@ test("a thin evening promotes the next household item, and the week row is a hor
     expect(focus.kicker).toBe("Tue");
     const coming = evening.panes.find((pane) => pane.id === "coming");
     expect(coming?.items.some((row) => row.text === "Example concert")).toBe(true);
+    expect(coming?.items.some((row) => row.text === "Example holidays")).toBe(true);
+    expect(JSON.stringify(evening)).not.toContain("🏖️");
     const texts = JSON.stringify(evening);
     expect(texts).not.toContain("Example private dinner");
     expect(texts).not.toContain("Example birthday");
@@ -413,6 +454,8 @@ test("a thin evening promotes the next household item, and the week row is a hor
     const png = renderFridge(evening, "bwry");
     expect(readPng(png)).toMatchObject({ width: 800, height: 480 });
     expect(png.length).toBeLessThan(90_000);
+    expect(weekRowHasLabel(png)).toBe(true);
+    expect(JSON.stringify(evening)).not.toContain("??");
   } finally {
     app.close();
   }

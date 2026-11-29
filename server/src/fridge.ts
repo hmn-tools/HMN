@@ -157,7 +157,7 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
       tone: "dark",
       kicker,
       time: clock(item, timeZone) || undefined,
-      title: item.title,
+      title: inkText(item.title),
       subtitle: subtitle ?? (who || undefined),
       mark,
       items: [],
@@ -389,7 +389,16 @@ function label(item: EntityView, links: SourcedLink[]): string {
     .filter((link) => link.source_id === item.id && link.direction === "out" && (link.rel === "with" || link.rel === "for") && link.peer.type === "person")
     .map((link) => link.peer.title);
   const names = [...new Set(people)].filter((name) => !item.title.includes(name));
-  return names.length ? `${names.join(", ")} · ${item.title}` : item.title;
+  return inkText(names.length ? `${names.join(", ")} · ${item.title}` : item.title);
+}
+
+/** Drop characters the panel cannot draw, such as emoji, so a title does not become question marks. */
+function inkText(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    if (ch === " " || faces.sansMedium20.glyphs[ch] || faces.sansRegular16.glyphs[ch] || faces.monoMedium14.glyphs[ch]) out += ch;
+  }
+  return out.replace(/\s+/g, " ").trim();
 }
 
 const EMPTY_FOCUS = new Set(["A free morning.", "A clear week.", "Nothing later tonight.", "Nothing early tomorrow."]);
@@ -650,7 +659,7 @@ function drawPane(
     if (line) drawText(canvas, width, height, faces.sansRegular16, line, innerLeft, cy, BLACK, innerRoom);
     return;
   }
-  const pitch = 34;
+  const pitch = 28;
   for (const row of pane.items) {
     if (cy + 24 > y + h - 10) break;
     drawRow(canvas, width, height, row, innerLeft, cy, innerRoom);
@@ -700,17 +709,21 @@ function drawWeekRow(
   w: number,
   h: number,
 ) {
-  strokeRoundRect(canvas, width, height, x, y, w, h, 12, BLACK, 2);
+  const left = Math.floor(x);
+  const top = Math.floor(y);
+  const boxW = Math.floor(w);
+  const boxH = Math.floor(h);
+  strokeRoundRect(canvas, width, height, left, top, boxW, boxH, 12, BLACK, 2);
   const inner = 6;
-  const cellW = (w - inner * 2) / Math.max(days.length, 1);
+  const cellW = Math.floor((boxW - inner * 2) / Math.max(days.length, 1));
   days.forEach((day, index) => {
-    const cx = x + inner + cellW * index;
-    const cy = y + 6;
+    const cx = left + inner + cellW * index;
+    const cy = top + 6;
     const ink = day.today ? WHITE : BLACK;
-    if (day.today) fillRoundRect(canvas, width, height, cx + 2, y + 4, cellW - 4, h - 8, 8, BLACK);
+    if (day.today) fillRoundRect(canvas, width, height, cx + 2, top + 4, cellW - 4, boxH - 8, 8, BLACK);
     const head = `${day.weekday} ${day.date}`;
     const headW = measure(faces.monoMedium14, head);
-    drawText(canvas, width, height, faces.monoMedium14, head, cx + Math.max(4, (cellW - headW) / 2), cy, ink, cellW - 8);
+    drawText(canvas, width, height, faces.monoMedium14, head, cx + Math.max(4, Math.floor((cellW - headW) / 2)), cy, ink, cellW - 8);
     if (!day.count) return;
     const first = day.items[0]?.text ?? "";
     const more = day.count > 1 ? ` +${day.count - 1}` : "";
