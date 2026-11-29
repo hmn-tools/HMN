@@ -8,6 +8,8 @@ Update the server and the iPhone app together.
 
 - An agent key with a list of allowed areas now reads only those areas. Before, it could also read every row with no area, and every area row. If one of your keys has an area list and needs rows with no area, turn on "Items with no area" on its Job card after the update (the word `none` in `allow_areas`).
 
+- The iPhone app can pair and talk to HMN at a Tailscale address. Before, App Transport Security treated a `100.x` tailnet address as not local, so the certificate pin never ran and the app said "Your HMN did not answer," even when the mini was up. The app still pins the certificate.
+
 - A habit can repeat monthly on a day from 1 to 28 (`day_of_month`), so every month has that day. Today, Home, and the fridge show it only on that day. Check-in and take-back are the same as for any other habit. The cadence in words is "Monthly on the 1st". A weekly list of days and a monthly day cannot both be set.
 
 - Review can add a missing kind and approve, or pick a kind that already exists. Asset and place need no role. Person, event, area, and note ask for a role or none; the server never guesses. A proposal with a missing kind stays pending and shows a warning. Dates to fix is unchanged.
