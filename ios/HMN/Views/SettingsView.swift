@@ -133,7 +133,7 @@ struct SettingsView: View {
 
     private func pair() async {
         do {
-            let pin = session.fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pin = CertPin.normalize(session.fingerprint)
             guard !pin.isEmpty else { throw HMNError.message("Enter the certificate fingerprint from your HMN.") }
             session.fingerprint = pin
             session.persistConnection()

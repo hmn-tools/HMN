@@ -6,6 +6,8 @@ Update the server and the iPhone app together.
 
 ### Before you update
 
+- Pairing names the real failure instead of always saying "Your HMN did not answer." A cancelled pin, a timeout, an unreachable address, and a TLS failure each have their own sentence. A fingerprint pasted with spaces or colons still matches. When the pin matches, the app accepts that certificate even if default hostname evaluation would refuse it.
+
 - Pairing at a Tailscale address applies the certificate fingerprint from the pair form on that first request. The trust challenge uses the completion-handler path, so a matching pin is accepted instead of the request sitting until it times out and the app says "Your HMN did not answer."
 
 - The iPhone app can finish pairing at a Tailscale address when the certificate pin matches. The private certificate names localhost, not the tailnet address, so after the connection starts, default hostname evaluation could still refuse it and the app said "Your HMN did not answer." The pin is the identity check; hostname is not required when it matches.

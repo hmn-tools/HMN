@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 private struct Empty: Decodable {}
 
@@ -49,7 +50,7 @@ final class APIClient: NSObject, URLSessionDelegate {
     func setGrant(_ value: String?) { grant = value }
 
     /// Each request waits at most this long for the server to answer.
-    static let timeout: TimeInterval = 8
+    static let timeout: TimeInterval = 15
 
     // One session for each client, made on the first request. A passing client ends it after its last request, so
     // the session does not keep the client and its grant alive. A kept client ends it only in finish().
@@ -105,12 +106,19 @@ final class APIClient: NSObject, URLSessionDelegate {
         do {
             (data, response) = try await session.data(for: request)
         } catch let error as URLError {
+            Logger(subsystem: "org.hmn", category: "network").error("urlerror \(error.code.rawValue, privacy: .public)")
             if takePinRefused() { throw HMNError.pin }
             switch error.code {
-            case .cancelled: throw CancellationError()
-            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
-                throw HMNError.pin
-            default: throw HMNError.asleep
+            case .cancelled: throw HMNError.cancelled
+            case .timedOut: throw HMNError.timedOut
+            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .cannotFindHost:
+                throw HMNError.unreachable
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .secureConnectionFailed, .clientCertificateRejected:
+                throw HMNError.tls
+            case .appTransportSecurityRequiresSecureConnection:
+                throw HMNError.message("The phone blocked the connection to your HMN.")
+            default:
+                throw HMNError.message("Your HMN did not answer (\(error.code.rawValue)). Try again in a moment.")
             }
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -524,32 +532,33 @@ final class APIClient: NSObject, URLSessionDelegate {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first else {
+            lock.lock(); pinRefused += 1; lock.unlock()
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
         let der = SecCertificateCopyData(leaf) as Data
         let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        guard !fingerprint.isEmpty, digest == fingerprint.lowercased() else {
+        guard CertPin.matches(expected: fingerprint, actual: digest) else {
             lock.lock(); pinRefused += 1; lock.unlock()
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
-        // The pin is the identity check. The private certificate names localhost, not the
-        // LAN or Tailscale address the phone types, so default hostname evaluation would
-        // refuse a correct pin and the app would say the server did not answer.
+        // The pin is the identity check. After it matches, accept this certificate even
+        // if default evaluation would still fail: the private cert names localhost, not
+        // the LAN or Tailscale address the phone types.
         SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, nil))
         SecTrustSetAnchorCertificates(trust, [leaf] as CFArray)
         SecTrustSetAnchorCertificatesOnly(trust, true)
         var error: CFError?
-        guard SecTrustEvaluateWithError(trust, &error) else {
-            lock.lock(); pinRefused += 1; lock.unlock()
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
+        _ = SecTrustEvaluateWithError(trust, &error)
+        SecTrustSetExceptions(trust, SecTrustCopyExceptions(trust))
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }

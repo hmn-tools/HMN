@@ -178,7 +178,7 @@ struct CaptureView: View {
             message = nil
             saved = "Saved to the inbox."
             await reload()
-        } catch let error as HMNError where error == .asleep || error == .fault {
+        } catch let error as HMNError where error.isUnreachable || error == .fault {
             // Your HMN did not take it now. The phone keeps it, and sends it when your HMN answers.
             InboxQueue.enqueue(text: trimmed, source: "app", privateNote: false, tier: tier, attachments: [])
             text = ""

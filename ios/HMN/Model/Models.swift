@@ -387,7 +387,9 @@ struct PairLink: Identifiable, Equatable {
             items.first { $0.name == name }?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard let code = value("code"), !code.isEmpty, code.count <= 32,
-              let pin = value("fp"), !pin.isEmpty, pin.count <= 128 else { return nil }
+              let rawPin = value("fp"), !rawPin.isEmpty else { return nil }
+        let pin = CertPin.normalize(rawPin)
+        guard pin.count == 64 else { return nil }
         let address = value("url")
         if let address, !(address.lowercased().hasPrefix("https://")) { return nil }
         self.url = address
@@ -952,6 +954,26 @@ struct InboxItem: Codable, Identifiable {
 }
 
 /// What went wrong, in the words the owner reads. Each state of the connection has its own case, so a screen can
+/// The SHA-256 of the server certificate, as lowercase hex. Spaces, colons, and a leading "sha256:" are ignored,
+/// so a fingerprint copied from the mini still matches.
+enum CertPin {
+    static func normalize(_ text: String) -> String {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if s.hasPrefix("sha-256:") { s.removeFirst(8) }
+        else if s.hasPrefix("sha256:") { s.removeFirst(7) }
+        return s.filter(\.isHexDigit)
+    }
+
+    static func matches(expected: String, actual: String) -> Bool {
+        let left = normalize(expected)
+        let right = normalize(actual)
+        guard left.count == 64, left.count == right.count else { return false }
+        var diff = 0
+        for (a, b) in zip(left.utf8, right.utf8) { diff |= Int(a ^ b) }
+        return diff == 0
+    }
+}
+
 /// show the right card: a phone that is not paired any more is not the same as a server that is asleep.
 enum HMNError: Error, LocalizedError, Equatable {
     case message(String)
@@ -959,15 +981,34 @@ enum HMNError: Error, LocalizedError, Equatable {
     case unpaired
     /// No answer in time: the server is off, or the network is down.
     case asleep
+    /// The request waited until the timeout with no HTTP answer.
+    case timedOut
+    /// The phone could not open a connection to the address.
+    case unreachable
+    /// TLS failed after the pin check, or the secure session could not be established.
+    case tls
+    /// The request was cancelled. Not a pin failure.
+    case cancelled
     /// The server showed a certificate that this phone did not pair with.
     case pin
     /// The server answered with a fault of its own.
     case fault
+    /// A timeout, a closed connection, or a TLS failure: Today shows the asleep card.
+    var isUnreachable: Bool {
+        switch self {
+        case .asleep, .timedOut, .unreachable, .tls: return true
+        default: return false
+        }
+    }
     var errorDescription: String? {
         switch self {
         case .message(let text): return text
         case .unpaired: return "This phone is not paired any more. Pair it again in Settings."
         case .asleep: return "Your HMN did not answer. Try again in a moment."
+        case .timedOut: return "Your HMN did not answer in time. Check that this phone is on Tailscale, then try again."
+        case .unreachable: return "This phone could not reach your HMN. Check the address and that Tailscale is connected, then try again."
+        case .tls: return "The phone could not open a secure connection to your HMN."
+        case .cancelled: return "The connection was cancelled. Try again."
         case .pin: return "Your HMN showed a certificate that this phone does not know."
         case .fault: return "Your HMN could not finish that. Try again."
         }

@@ -80,7 +80,7 @@ final class Session: ObservableObject {
     func noteReach(_ error: Error?) {
         guard let error else { reach = .ok; return }
         switch error as? HMNError {
-        case .asleep: reach = .asleep
+        case .asleep, .timedOut, .unreachable, .tls: reach = .asleep
         case .unpaired: reach = .unpaired
         case .pin: reach = .pin
         case .fault: reach = .fault
@@ -163,7 +163,7 @@ final class Session: ObservableObject {
     func client() -> APIClient {
         // A bad address gets a client that refuses every call with a plain message.
         let url = (try? ServerAddress.parse(serverURL)) ?? URL(string: "about:blank")!
-        let pin = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pin = CertPin.normalize(fingerprint)
         if let shared, shared.baseURL == url, shared.token == token, shared.fingerprint == pin {
             shared.setGrant(grant)
             return shared
