@@ -180,8 +180,11 @@ final class APIClient: NSObject, URLSessionDelegate {
         let list: RoutineList = try await send("/api/v1/routines", surface: "phone")
         return list.routines
     }
-    func createRoutine(title: String, personId: String, days: [String]) async throws -> Routine {
-        try await sendJSON("/api/v1/routines", method: "POST", surface: "phone", body: ["title": title, "person_id": personId, "days": days])
+    func createRoutine(title: String, personId: String, days: [String] = [], dayOfMonth: Int? = nil) async throws -> Routine {
+        var body: [String: Any] = ["title": title, "person_id": personId]
+        if let dayOfMonth { body["day_of_month"] = dayOfMonth }
+        else { body["days"] = days }
+        return try await sendJSON("/api/v1/routines", method: "POST", surface: "phone", body: body)
     }
     func editProposal(_ id: String, title: String, due: String, reason: String, links: [[String: String]]) async throws -> Proposal {
         let body: [String: Any] = ["title": title, "due_at": due, "reason": reason, "links": links]

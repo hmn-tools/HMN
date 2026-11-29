@@ -359,7 +359,7 @@ Status and kind are validated. Properties are an object. Keys listed here are th
 | place | — | Rows in `kinds`. The defaults are `home`, `other`. | `address_line`. |
 | asset | — | Rows in `kinds`. The default is `other`. | `model`, `year`. |
 | source | — | Fixed in code, because the server writes them: `manual`, `notion`, `calendar`, `health`, `sport`, `agent` | `plugin`, `mapping`. |
-| habit | `active`, `paused` | — | `cadence`, `time_of_day`, `days` (`mon` to `sun`, none for every day), `last_check_in`, `checked_by`, `checked_at`. A habit with a `for` link to a person is a routine. |
+| habit | `active`, `paused` | — | `cadence`, `time_of_day`, `days` (`mon` to `sun`, none for every day), `day_of_month` (1 to 28, a monthly habit; every month has that day), `last_check_in`, `checked_by`, `checked_at`. A monthly habit has no weekday list, and `cadence` is "Monthly on the 1st". A habit with a `for` link to a person is a routine. |
 
 A fixture (`event` with kind `fixture`, or any entity whose properties contain `no_results: true`) must not carry a property named `score`, `scores`, `result`, `results`, `winner`, `standing`, `standings`, or `points`. Create, update, and proposal approval all refuse these with `422` and code `no_scores`. The renderer never prints a result line from properties. No screen says this rule in words.
 
@@ -542,8 +542,8 @@ The surface is `X-HMN-Surface: phone | widget | display | lock | mcp`. Display r
 | `GET /api/v1/agent-requests/mine` | agent, write | The requests of the key that asks, and their states. |
 | `GET /api/v1/people` | read, write, agent | Each person, with `line` (the kind, and the next date with them) and `organisation`. People first, by name, then organisations. |
 | `GET /api/v1/person/:id/page` | read, write, agent | The person page: `person`, `kind_title`, `organisation`, `line`, and the linked rows in `next` (events from today, at most 5), `tasks` (open), `done` (the last 14 days), `notes`, `things` (assets and places), `people`, `other`, and `routines`. Each row has `entity`, `rel`, and `when`. A row the caller cannot read is absent. |
-| `GET /api/v1/routines` | read, write, agent | Each habit that is `for` a person, with those people (`for`), its `days`, `due_today`, and `done_today`. By person, then title. |
-| `POST /api/v1/routines` | write, owner | `{ title, person_id, days? }`. A routine at Household. The person must be at Household or below (422). A member gets 403. |
+| `GET /api/v1/routines` | read, write, agent | Each habit that is `for` a person, with those people (`for`), its `days`, `due_today`, and `done_today`. A monthly routine has `day_of_month` on the habit and empty `days`. By person, then title. |
+| `POST /api/v1/routines` | write, owner | `{ title, person_id, days?, day_of_month? }`. A routine at Household, weekly (`days`) or monthly (`day_of_month`, 1 to 28). Not both (422). The person must be at Household or below (422). A member gets 403. |
 | `POST /api/v1/habits/:id/check-in` | write, member | Today's check-in, with `checked_by` and `checked_at` from the server. A child checks in only on a routine that is `for` the child (403). A second check-in on the same day changes nothing. |
 | `DELETE /api/v1/habits/:id/check-in` | write, member | Takes back today's check-in. An earlier day is not changed. The same rule for a child. |
 | `GET /api/v1/family-tasks` | read, write, agent | Each task that is `for` one person or more, with those people (`for`) and its step counts (`steps: { open, done }`). Open tasks first, by date, then the tasks done in the last 14 days. |

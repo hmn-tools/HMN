@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, type App } from "../src/app";
 import { displayAccess } from "../src/devices/trmnl";
-import { cadenceLabel, dueOn, routineDays } from "../src/routines";
+import { applyHabitCadence, cadenceLabel, dueOn, habitDue, monthlyLabel, monthDay, routineDays } from "../src/routines";
 import { call } from "./helpers";
 
 const AWAY = "10.7.7.9";
@@ -166,6 +166,96 @@ test("the fridge shows what is left of each child's routines, and 'all done'", a
     await call(app, `/api/v1/habits/${bag.habit.id}/check-in`, { method: "POST", ...as(kidKey) });
     rows = fridge("evening").panes.find((item) => item.id === "routines")!.items;
     expect(rows).toEqual([{ time: "Example Kid", text: "all done" }]);
+  } finally {
+    app.close();
+  }
+});
+
+test("a monthly habit is due only on that day of the month", () => {
+  expect(monthDay(1)).toBe(1);
+  expect(monthDay("28")).toBe(28);
+  expect(monthDay(29)).toBe(null);
+  expect(monthDay(0)).toBe(null);
+  expect(monthDay(1.5)).toBe(null);
+  expect(() => monthDay(29, true)).toThrow();
+  expect(() => monthDay(0, true)).toThrow();
+  expect(monthlyLabel(1)).toBe("Monthly on the 1st");
+  expect(monthlyLabel(2)).toBe("Monthly on the 2nd");
+  expect(monthlyLabel(3)).toBe("Monthly on the 3rd");
+  expect(monthlyLabel(4)).toBe("Monthly on the 4th");
+  expect(monthlyLabel(11)).toBe("Monthly on the 11th");
+  expect(monthlyLabel(12)).toBe("Monthly on the 12th");
+  expect(monthlyLabel(13)).toBe("Monthly on the 13th");
+  expect(monthlyLabel(21)).toBe("Monthly on the 21st");
+  expect(monthlyLabel(22)).toBe("Monthly on the 22nd");
+  expect(monthlyLabel(23)).toBe("Monthly on the 23rd");
+  const first = { day_of_month: 1 };
+  expect(habitDue(first, { weekday: "Tue", day: "01" })).toBe(true);
+  expect(habitDue(first, { weekday: "Wed", day: "02" })).toBe(false);
+  expect(habitDue({ days: ["mon"] }, { weekday: "Mon", day: "01" })).toBe(true);
+  expect(habitDue({ days: ["mon"] }, { weekday: "Tue", day: "01" })).toBe(false);
+  const props: Record<string, unknown> = { day_of_month: "1", days: ["mon", "wed"] };
+  applyHabitCadence(props);
+  expect(props).toMatchObject({ day_of_month: 1, days: [], cadence: "Monthly on the 1st" });
+});
+
+test("an owner monthly habit is on Today only on that day, and check-in can be undone", async () => {
+  // 12:00 in Perth on Tuesday 1 December, then Wednesday 2 December.
+  const { app, clock } = clockedApp("2026-12-01T04:00:00.000Z");
+  try {
+    const made = await call(app, "/api/v1/habit", {
+      method: "POST",
+      ...owner(app),
+      body: { title: "Monthly tablet", status: "active", tier: "household", properties: { day_of_month: 1 } },
+    });
+    expect(made.status).toBe(201);
+    const habit = made.json as Habit;
+    expect(habit.properties).toMatchObject({ day_of_month: 1, days: [], cadence: "Monthly on the 1st" });
+
+    const onDay = (await call(app, "/api/v1/screens/today", owner(app))).json as Screen;
+    const routines = onDay.sections.find((section) => section.id === "routines");
+    expect(routines?.items.map((item) => item.title)).toEqual(["Monthly tablet"]);
+    expect(routines?.items[0]).toMatchObject({ subtitle: "Monthly on the 1st", done: false });
+
+    const checked = await call(app, `/api/v1/habits/${habit.id}/check-in`, { method: "POST", ...owner(app) });
+    expect(checked.status).toBe(200);
+    expect((checked.json as Habit).properties).toMatchObject({ last_check_in: "2026-12-01", checked_by: "owner", day_of_month: 1, cadence: "Monthly on the 1st" });
+    const ticked = ((await call(app, "/api/v1/screens/today", owner(app))).json as Screen).sections.find((section) => section.id === "routines");
+    expect(ticked?.items[0]?.done).toBe(true);
+
+    const undone = await call(app, `/api/v1/habits/${habit.id}/check-in`, { method: "DELETE", ...owner(app) });
+    expect(undone.status).toBe(200);
+    expect((undone.json as Habit).properties.last_check_in).not.toBe("2026-12-01");
+    const open = ((await call(app, "/api/v1/screens/today", owner(app))).json as Screen).sections.find((section) => section.id === "routines");
+    expect(open?.items[0]).toMatchObject({ title: "Monthly tablet", done: false });
+
+    clock.now = new Date("2026-12-02T04:00:00.000Z");
+    const nextDay = (await call(app, "/api/v1/screens/today", owner(app))).json as Screen;
+    expect(JSON.stringify(nextDay)).not.toContain("Monthly tablet");
+
+    const rejected = await call(app, "/api/v1/habit", {
+      method: "POST",
+      ...owner(app),
+      body: { title: "The 31st", status: "active", properties: { day_of_month: 31 } },
+    });
+    expect(rejected.status).toBe(422);
+  } finally {
+    app.close();
+  }
+});
+
+test("a monthly routine is due on that day, and not both monthly and weekly", async () => {
+  const { app } = clockedApp("2026-12-01T04:00:00.000Z");
+  try {
+    const kid = await person(app, "Example Kid");
+    const both = await call(app, "/api/v1/routines", { method: "POST", ...owner(app), body: { title: "Both", person_id: kid, days: ["tue"], day_of_month: 1 } });
+    expect(both.status).toBe(422);
+    const monthly = await call(app, "/api/v1/routines", { method: "POST", ...owner(app), body: { title: "Monthly treat", person_id: kid, day_of_month: 1 } });
+    expect(monthly.status).toBe(201);
+    const entry = monthly.json as Routine;
+    expect(entry.due_today).toBe(true);
+    expect(entry.days).toEqual([]);
+    expect(entry.habit.properties).toMatchObject({ day_of_month: 1, cadence: "Monthly on the 1st" });
   } finally {
     app.close();
   }

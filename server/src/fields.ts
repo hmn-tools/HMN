@@ -35,7 +35,12 @@ export const BASE_FIELDS: Record<string, FieldSpec[]> = {
   goal: [{ key: "horizon", label: "Horizon", type: "choice", choices: ["year", "quarter", "open"] }],
   note: [{ key: "url", label: "Link", type: "url" }],
   project: [{ key: "outcome", label: "Outcome", type: "text" }],
+  habit: [
+    { key: "day_of_month", label: "Day of the month (1–28)", type: "number" },
+    { key: "time_of_day", label: "Time of day", type: "text" },
+  ],
 };
+
 
 
 export const MAX_KIND_FIELDS = 20;

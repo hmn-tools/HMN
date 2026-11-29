@@ -67,7 +67,7 @@ import {
 } from "./screens";
 import { buildPersonPage, type PersonPage } from "./people";
 import { buildYear, yearOf } from "./year";
-import { cadenceLabel, dueOn, routineDays } from "./routines";
+import { applyHabitCadence, cadenceLabel, habitDue, monthlyLabel, monthDay, routineDays } from "./routines";
 import { seedDatabase, type SeedSecrets } from "./seed";
 import type { Store } from "./store";
 import { anchorAuditTip, forgetAgentKey, forgetViewKey, rememberAgentKey, rememberViewKey } from "./store";
@@ -2425,25 +2425,30 @@ export class Hmn {
         .map((peer) => ({ id: peer.id, title: peer.title }));
       if (!people.length) continue;
       const days = routineDays(habit.properties.days);
-      out.push({ habit, for: people, days, due_today: habit.status !== "paused" && dueOn(days, zone.weekday), done_today: habit.properties.last_check_in === zone.dateKey });
+      out.push({ habit, for: people, days: monthDay(habit.properties.day_of_month) ? [] : days, due_today: habit.status !== "paused" && habitDue(habit.properties, zone), done_today: habit.properties.last_check_in === zone.dateKey });
     }
     out.sort((a, b) => a.for[0]!.title.localeCompare(b.for[0]!.title) || a.habit.title.localeCompare(b.habit.title));
     for (const entry of out) this.noteRead(access, entry.habit);
     return out;
   }
 
-  /** The owner makes a routine: a habit at Household, for one person, on some days of the week. */
+  /** The owner makes a routine: a habit at Household, for one person, on some days of the week or a day of the month. */
   createRoutine(access: Access, input: Record<string, unknown>) {
     assertScope(access, "write");
     if (access.principal.member || access.principal.external) throw new ApiError(403, "forbidden", "Only the owner makes a routine.");
     const title = requiredString(input.title).trim().slice(0, 120);
     if (!title) throw new ApiError(422, "title", "A title is required.");
     const person = this.get(access, "person", requiredString(input.person_id));
-    const days = input.days === undefined ? [] : routineDays(input.days, true);
+    const monthly = monthDay(input.day_of_month, true);
+    if (monthly !== null && input.days !== undefined && routineDays(input.days, true).length > 0) {
+      throw new ApiError(422, "cadence", "A routine is monthly or weekly, not both.");
+    }
+    const days = monthly !== null ? [] : input.days === undefined ? [] : routineDays(input.days, true);
+    const properties = monthly !== null ? { day_of_month: monthly, days, cadence: monthlyLabel(monthly) } : { days, cadence: cadenceLabel(days) };
     // A link takes the stricter tier of its two ends. A person above Household would hide the routine from the household.
     if (!covers("household", person.tier)) throw new ApiError(422, "person_tier", "This person is not at Household, so the household would not see the routine.");
     const id = randomId("habit");
-    this.writeEntity(access, id, "habit", { title, status: "active", tier: "household", properties: { days, cadence: cadenceLabel(days) } }, null);
+    this.writeEntity(access, id, "habit", { title, status: "active", tier: "household", properties }, null);
     this.store.db
       .query(
         `INSERT INTO links (id, from_type, from_id, to_type, to_id, rel, origin, origin_ref, tier, created_at, deleted_at)
@@ -4034,6 +4039,7 @@ export class Hmn {
     const body = typeof bodyValue === "string" ? bodyValue.slice(0, 32_000) : null;
     const properties = asObject("properties" in input ? input.properties : existing ? this.plain(existing).properties : {});
     if (type === "task") this.markCompletion(access, properties, status ?? null, existing);
+    if (type === "habit") applyHabitCadence(properties);
     assertNoSpoilers(type, kind ?? null, properties, kinds.withRole("event", "fixture"));
     // A new area with no tier for its items gets the tier of its role. A health area is not Personal by an omission.
     if (type === "area" && !existing && !isTier(properties.child_tier)) {

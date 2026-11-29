@@ -48,7 +48,7 @@ The "one line" is the second line of a row on every surface. A type always uses 
 | goal | active, paused, done | horizon | "This year". |
 | project | active, paused, someday, done | area, and how many open tasks | **A project of the kind `list` is a list**: shopping, packing, gifts. See 2.4. |
 | task | inbox, open, done | project or person, and when | "Weekly brief · by 17:00". **A task of the kind `item` is an item of a list.** |
-| habit | active, paused | cadence, who, and last done | **A habit is also a routine for a child**: "Feed the cat · Every day · Luca". A routine shows on the member's Home, in Family, and on the fridge. See 2.5. |
+| habit | active, paused | cadence, who, and last done | Daily, weekly, or monthly (a day from 1 to 28). **A habit is also a routine for a child**: "Feed the cat · Every day · Luca". A routine shows on the member's Home, in Family, and on the fridge. See 2.5. |
 | event | upcoming, past, cancelled | day, time, place | "Fri 13/11 · 16:30 · School". A fixture adds its badge, never a result. |
 | note | open, archived | what it is about | Text that the owner keeps. A document note keeps what the owner reasons about: an expiry date, a renewal, a link to the item in the password manager. The number of the document stays in the password manager. |
 | source | (none) | where facts came from | Written by the server. The owner does not file into it. |
@@ -97,13 +97,13 @@ The owner's answer on 23/11/2026: the household needs family tasks that more tha
 - It can have steps. A step is a task of the kind `item`, `part_of` the task, as on a list: "Photo", "Form", "Appointment". The task is done when someone marks it done. A step does not close it by itself.
 - The passport number is not in HMN. It stays in the password manager (STRATEGY.md, "Boundaries"). The note keeps the expiry date and a link to the vault item. A Sealed fact stays Sealed. The task links to the note with `about`. A link takes the stricter tier of its two ends, so the household sees the task and its steps, and not the link to the note.
 
-**A routine** is a habit, for a small thing that repeats: "Feed the cat", "Pack the school bag". It has days of the week (`days`, none for every day), a `for` link to a child, and a check-in for the day. There is no streak and no score. Adults use tasks, not routines. Built on 24/11/2026:
+**A routine** is a habit, for a small thing that repeats: "Feed the cat", "Pack the school bag". It has days of the week (`days`, none for every day) or a day of the month (`day_of_month`, 1 to 28, so every month has that day), a `for` link to a child, and a check-in for the day. There is no streak and no score. Adults use tasks, not routines, for one-off work. A repeating monthly chore of the owner's is an owner habit, not a routine. Built on 24/11/2026:
 
-- The owner makes a routine in Projects > Family, for a person at Household. The routine is at Household. A person above Household would hide the routine from the child, because a link takes the stricter tier of its two ends.
+- The owner makes a routine in Projects > Family, for a person at Household, on some days of the week or on a day of the month. The routine is at Household. A person above Household would hide the routine from the child, because a link takes the stricter tier of its two ends.
 - A child sees today's routines first on Home, and ticks them. A second tap takes back a tick by mistake. A child ticks only the child's own routines. A partner sees every child's routines, with the names, and can tick for a child.
 - The server writes who ticked and when. A tick is applied at once, also from a member key, and the take-back is its undo.
 - The morning and evening fridge screens show one row for each child: what is left today, or "all done".
-- The owner's Today shows the owner's own habits, and no routine of a child.
+- The owner's Today shows the owner's own habits only on a day they are due (by weekday, or on the monthly day), and no routine of a child.
 
 ### 2.6 Time
 
@@ -113,7 +113,7 @@ Time is three things in HMN, and a screen keeps them apart.
 | --- | --- | --- | --- |
 | A fixed moment | event | The concert at 16:30. | No. The calendar owns it. |
 | A deadline | task with `due_at` | Send the notes by 17:00. | Yes. The owner can move it. |
-| A rhythm | habit with `cadence` | Bins every Tuesday. | It repeats. |
+| A rhythm | habit with `cadence` | Bins every Tuesday, or a tablet on the 1st. | It repeats. |
 
 A recurring task (rent, a car service each year) is a habit with a long cadence and a link to the asset, or a task that a worker proposes again. HMN does not add a repeat rule to the task type.
 

@@ -22,7 +22,7 @@ import { isTaskRow, type ScreenInput, type SourcedLink } from "./screens";
 import { dueDateKey, eventOver, hasClock, zoned } from "./time";
 import { BWRY_INKS, encodeBmp1, encodePngIndexed, OG } from "./devices/image";
 import { encodeQr } from "./qr";
-import { dueOn, routineDays, routinePeople } from "./routines";
+import { habitDue, routinePeople } from "./routines";
 
 export const FRIDGE_SCREENS = ["morning", "week", "evening", "quiet"] as const;
 export type FridgeScreenId = (typeof FRIDGE_SCREENS)[number];
@@ -344,7 +344,7 @@ function dayAndClock(item: EntityView, timeZone: string): string {
 function routineItems(all: EntityView[], links: SourcedLink[], zone: { dateKey: string; weekday: string }, used: string[]): FridgeItem[] {
   const byPerson = new Map<string, { name: string; left: string[]; total: number }>();
   for (const habit of all) {
-    if (habit.type !== "habit" || habit.status === "paused" || !dueOn(routineDays(habit.properties.days), zone.weekday)) continue;
+    if (habit.type !== "habit" || habit.status === "paused" || !habitDue(habit.properties, zone)) continue;
     for (const person of routinePeople(habit.id, links)) {
       const entry = byPerson.get(person.id) ?? { name: person.title, left: [], total: 0 };
       entry.total += 1;

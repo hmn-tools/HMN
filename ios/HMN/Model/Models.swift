@@ -63,8 +63,9 @@ struct Entity: Codable, Identifiable, Hashable {
     struct Completion: Codable, Hashable {
         var doneBy: String?
         var doneAt: String?
-        /// A routine: its days in words ("Mon, Wed"), and today's check-in.
+        /// A routine: its days in words ("Mon, Wed"), or "Monthly on the 1st", and today's check-in.
         var cadence: String?
+        var dayOfMonth: Int?
         var checkedBy: String?
         var checkedAt: String?
     }
@@ -632,7 +633,7 @@ struct FamilyTaskList: Codable {
     var tasks: [FamilyTask]
 }
 
-/// A routine: a habit for a person, on some days of the week, with a check-in for today. docs/ONTOLOGY.md, section 2.5.
+/// A routine: a habit for a person, on some days of the week or a day of the month, with a check-in for today. docs/ONTOLOGY.md, section 2.5.
 struct Routine: Codable, Identifiable {
     var habit: Entity
     var people: [FamilyTask.PersonRef]

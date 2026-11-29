@@ -1,5 +1,5 @@
 import { calendarDays, daysLate, dueDateKey, eventOver, greetingWord, hasClock, keyDays, plusHour, readableDue, zoned } from "./time";
-import { dueOn, routineDays, routinePeople } from "./routines";
+import { habitDue, routinePeople } from "./routines";
 import type { EntityView, LinkView, Surface, Tier } from "./types";
 import { LEGACY_ROLES, type RoleSets } from "./kinds";
 
@@ -251,9 +251,9 @@ function assemble(
       }),
     });
   }
-  // A routine for a child is the household's. The owner's Today shows the owner's own habits only.
+  // A routine for a child is the household's. The owner's Today shows the owner's own habits only, and only when due.
   const habits = [...views.values()].filter(
-    (entity) => entity.type === "habit" && entity.status !== "paused" && routinePeople(entity.id, links).length === 0 && dueOn(routineDays(entity.properties.days), zone.weekday),
+    (entity) => entity.type === "habit" && entity.status !== "paused" && routinePeople(entity.id, links).length === 0 && habitDue(entity.properties, zone),
   );
   if (habits.length) {
     sections.push({
@@ -816,7 +816,7 @@ export function buildHome(input: ScreenInput, member: { personId: string | null;
   // Today's routines. A child sees the child's own. A partner sees every child's, with the name.
   const partner = member.role === "partner";
   const routines = all
-    .filter((habit) => habit.type === "habit" && habit.status !== "paused" && dueOn(routineDays(habit.properties.days), zone.weekday))
+    .filter((habit) => habit.type === "habit" && habit.status !== "paused" && habitDue(habit.properties, zone))
     .map((habit) => ({ habit, people: routinePeople(habit.id, links) }))
     .filter((entry) => entry.people.length > 0 && (partner || entry.people.some((person) => person.id === member.personId)))
     .sort((a, b) => a.people[0]!.title.localeCompare(b.people[0]!.title) || a.habit.title.localeCompare(b.habit.title));

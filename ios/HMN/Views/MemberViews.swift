@@ -258,10 +258,25 @@ struct NewRoutineCard: View {
     @State private var title = ""
     @State private var personId: String?
     @State private var days: Set<String> = Set(NewRoutineCard.week.map(\.id))
+    @State private var monthly = false
+    @State private var monthDay = 1
     @State private var people: [Entity] = []
     @State private var message: String?
 
     static let week: [(id: String, letter: String)] = [("mon", "M"), ("tue", "T"), ("wed", "W"), ("thu", "T"), ("fri", "F"), ("sat", "S"), ("sun", "S")]
+
+    /// "Monthly on the 1st". The same words the server stores on the habit.
+    static func monthlyLabel(_ day: Int) -> String {
+        let suffix: String
+        switch (day % 100, day % 10) {
+        case (11, _), (12, _), (13, _): suffix = "th"
+        case (_, 1): suffix = "st"
+        case (_, 2): suffix = "nd"
+        case (_, 3): suffix = "rd"
+        default: suffix = "th"
+        }
+        return "Monthly on the \(day)\(suffix)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -282,18 +297,28 @@ struct NewRoutineCard: View {
                 }
             }
             HStack(spacing: 6) {
-                ForEach(Self.week, id: \.id) { day in
-                    Button(day.letter) {
-                        if days.contains(day.id) { days.remove(day.id) } else { days.insert(day.id) }
+                Button("Weekly") { monthly = false }.buttonStyle(ChipButtonStyle(selected: !monthly))
+                Button("Monthly") { monthly = true }.buttonStyle(ChipButtonStyle(selected: monthly))
+            }
+            if monthly {
+                Stepper(value: $monthDay, in: 1...28) {
+                    Text(Self.monthlyLabel(monthDay)).font(Theme.text)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    ForEach(Self.week, id: \.id) { day in
+                        Button(day.letter) {
+                            if days.contains(day.id) { days.remove(day.id) } else { days.insert(day.id) }
+                        }
+                        .buttonStyle(ChipButtonStyle(selected: days.contains(day.id)))
+                        .accessibilityLabel(day.id.capitalized)
+                        .accessibilityAddTraits(days.contains(day.id) ? [.isSelected] : [])
                     }
-                    .buttonStyle(ChipButtonStyle(selected: days.contains(day.id)))
-                    .accessibilityLabel(day.id.capitalized)
-                    .accessibilityAddTraits(days.contains(day.id) ? [.isSelected] : [])
                 }
             }
             Button("Add the routine") { Task { await create() } }
                 .buttonStyle(PillButtonStyle())
-                .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || personId == nil || days.isEmpty)
+                .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || personId == nil || (!monthly && days.isEmpty))
             if let message { MessageLine(text: message, isError: true) }
         }
         .card()
@@ -308,7 +333,11 @@ struct NewRoutineCard: View {
         guard let personId else { return }
         let picked = Self.week.map(\.id).filter { days.contains($0) }
         do {
-            _ = try await session.client().createRoutine(title: title.trimmingCharacters(in: .whitespaces), personId: personId, days: picked.count == 7 ? [] : picked)
+            if monthly {
+                _ = try await session.client().createRoutine(title: title.trimmingCharacters(in: .whitespaces), personId: personId, dayOfMonth: monthDay)
+            } else {
+                _ = try await session.client().createRoutine(title: title.trimmingCharacters(in: .whitespaces), personId: personId, days: picked.count == 7 ? [] : picked)
+            }
             title = ""
             message = nil
             await changed()
@@ -422,7 +451,7 @@ struct MemberSettingsView: View {
     }
 }
 
-/// Change a routine: its name, who it is for, its days, and a pause. docs/ONTOLOGY.md, section 2.5.
+/// Change a routine: its name, who it is for, its days or monthly day, and a pause. docs/ONTOLOGY.md, section 2.5.
 struct RoutineEditSheet: View {
     @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
@@ -430,6 +459,8 @@ struct RoutineEditSheet: View {
     @State private var title = ""
     @State private var personId = ""
     @State private var days: Set<String> = []
+    @State private var monthly = false
+    @State private var monthDay = 1
     @State private var paused = false
     @State private var people: [Entity] = []
     @State private var working = false
@@ -457,22 +488,32 @@ struct RoutineEditSheet: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        SmallLabel(text: "Days")
+                        SmallLabel(text: "When")
                         HStack(spacing: 6) {
-                            ForEach(NewRoutineCard.week, id: \.id) { day in
-                                Button(day.letter) {
-                                    if days.contains(day.id) { days.remove(day.id) } else { days.insert(day.id) }
+                            Button("Weekly") { monthly = false }.buttonStyle(ChipButtonStyle(selected: !monthly))
+                            Button("Monthly") { monthly = true }.buttonStyle(ChipButtonStyle(selected: monthly))
+                        }
+                        if monthly {
+                            Stepper(value: $monthDay, in: 1...28) {
+                                Text(NewRoutineCard.monthlyLabel(monthDay)).font(Theme.text)
+                            }
+                        } else {
+                            HStack(spacing: 6) {
+                                ForEach(NewRoutineCard.week, id: \.id) { day in
+                                    Button(day.letter) {
+                                        if days.contains(day.id) { days.remove(day.id) } else { days.insert(day.id) }
+                                    }
+                                    .buttonStyle(ChipButtonStyle(selected: days.contains(day.id)))
+                                    .accessibilityLabel(day.id.capitalized)
+                                    .accessibilityAddTraits(days.contains(day.id) ? [.isSelected] : [])
                                 }
-                                .buttonStyle(ChipButtonStyle(selected: days.contains(day.id)))
-                                .accessibilityLabel(day.id.capitalized)
-                                .accessibilityAddTraits(days.contains(day.id) ? [.isSelected] : [])
                             }
                         }
                     }
                     Toggle(isOn: $paused) { Text("Paused").font(Theme.text) }.tint(Theme.tealDark)
                     Button(working ? "Saving" : "Save") { Task { await save() } }
                         .buttonStyle(PillButtonStyle())
-                        .disabled(working || title.trimmingCharacters(in: .whitespaces).isEmpty || days.isEmpty || personId.isEmpty)
+                        .disabled(working || title.trimmingCharacters(in: .whitespaces).isEmpty || personId.isEmpty || (!monthly && days.isEmpty))
                     if let message { MessageLine(text: message, isError: true) }
                     Button("Delete the routine") { confirmDelete = true }.buttonStyle(TextButtonStyle(danger: true))
                 }
@@ -491,7 +532,14 @@ struct RoutineEditSheet: View {
             .task {
                 title = routine.habit.title
                 personId = routine.people.first?.id ?? ""
-                days = routine.days.isEmpty ? Set(NewRoutineCard.week.map(\.id)) : Set(routine.days)
+                if let day = routine.habit.properties?.dayOfMonth, (1...28).contains(day) {
+                    monthly = true
+                    monthDay = day
+                    days = Set(NewRoutineCard.week.map(\.id))
+                } else {
+                    monthly = false
+                    days = routine.days.isEmpty ? Set(NewRoutineCard.week.map(\.id)) : Set(routine.days)
+                }
                 paused = routine.habit.status == "paused"
                 let all = (try? await session.client().entities("person")) ?? []
                 people = all.filter { $0.tier == "household" || $0.tier == "public" }
@@ -513,10 +561,13 @@ struct RoutineEditSheet: View {
         let picked = NewRoutineCard.week.map(\.id).filter { days.contains($0) }
         let stored = picked.count == 7 ? [String]() : picked
         do {
+            let patch: [String: Any] = monthly
+                ? ["day_of_month": monthDay, "days": [String](), "cadence": NewRoutineCard.monthlyLabel(monthDay)]
+                : ["days": stored, "cadence": cadence(picked), "day_of_month": NSNull()]
             _ = try await session.client().updateRecord(type: "habit", id: routine.id, body: [
                 "title": title.trimmingCharacters(in: .whitespaces),
                 "status": paused ? "paused" : "active",
-                "properties_patch": ["days": stored, "cadence": cadence(picked)],
+                "properties_patch": patch,
             ])
             // A new person: the old `for` link goes, and a new one comes.
             if personId != routine.people.first?.id {
