@@ -532,6 +532,17 @@ final class APIClient: NSObject, URLSessionDelegate {
             lock.lock(); pinRefused += 1; lock.unlock()
             return (.cancelAuthenticationChallenge, nil)
         }
+        // The pin is the identity check. The private certificate names localhost, not the
+        // LAN or Tailscale address the phone types, so default hostname evaluation would
+        // refuse a correct pin and the app would say the server did not answer.
+        SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, nil))
+        SecTrustSetAnchorCertificates(trust, [leaf] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(trust, true)
+        var error: CFError?
+        guard SecTrustEvaluateWithError(trust, &error) else {
+            lock.lock(); pinRefused += 1; lock.unlock()
+            return (.cancelAuthenticationChallenge, nil)
+        }
         return (.useCredential, URLCredential(trust: trust))
     }
 }

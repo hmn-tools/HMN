@@ -104,7 +104,7 @@ CI compiles the app for the simulator and checks that the build made the three e
 - The certificate pin rejects a different certificate.
 - Face ID or the device passcode runs before a vault grant.
 - The App Group `group.org.hmn` shares the widget snapshot only after a team is selected. Until then the widget shows the unset state. The snapshot is requested at the widget ceiling. Private and Sealed rows are not written into it.
-- ATS allows the private certificate, including on a Tailscale address, because the app pins it. That is deliberate. See [docs/SECURITY.md](SECURITY.md).
+- ATS allows the private certificate, including on a Tailscale address, because the app pins it. The pin is the identity check; the certificate names localhost, so hostname is not required when the pin matches. That is deliberate. See [docs/SECURITY.md](SECURITY.md).
 
 Settings takes the server URL, the certificate fingerprint printed at startup, and a pairing code.
 
