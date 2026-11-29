@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import os
 
 private struct Empty: Decodable {}
@@ -31,13 +32,360 @@ enum Path {
     }
 }
 
-final class APIClient: NSObject, URLSessionDelegate {
+enum PinnedHTTPError: Error {
+    case timedOut
+    case cancelled
+    case unreachable
+    case tls
+    case pin
+    case invalidRequest
+    case badResponse
+}
+
+/// HTTPS with the certificate pin as the only identity check.
+/// URLSession can still fail a hostname check after a matching pin when the
+/// address is an IP and the private certificate names localhost. This path
+/// completes TLS itself and does not require the name to match.
+enum PinnedHTTP {
+    private static let queue = DispatchQueue(label: "org.hmn.tls")
+    private static let maxHeaders = 64 * 1024
+    private static let maxBody = 8 * 1024 * 1024
+
+    static func data(
+        for request: URLRequest,
+        fingerprint: String,
+        timeout: TimeInterval,
+        onPinRefused: @escaping () -> Void
+    ) async throws -> (Data, URLResponse) {
+        guard let url = request.url,
+              url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty else {
+            throw PinnedHTTPError.invalidRequest
+        }
+        let port = UInt16(url.port ?? 443)
+        guard port > 0 else { throw PinnedHTTPError.invalidRequest }
+
+        let handshake = Handshake()
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let chain = SecTrustCopyCertificateChain(secTrust) as? [SecCertificate],
+                  let leaf = chain.first else {
+                onPinRefused()
+                complete(false)
+                handshake.fail(PinnedHTTPError.pin)
+                return
+            }
+            let der = SecCertificateCopyData(leaf) as Data
+            let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+            guard CertPin.matches(expected: fingerprint, actual: digest) else {
+                onPinRefused()
+                complete(false)
+                handshake.fail(PinnedHTTPError.pin)
+                return
+            }
+            complete(true)
+        }, queue)
+
+        let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
+        let connection = NWConnection(
+            host: NWEndpoint.Host(host),
+            port: NWEndpoint.Port(rawValue: port)!,
+            using: parameters
+        )
+
+        do {
+            return try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+                group.addTask {
+                    try await withTaskCancellationHandler {
+                        try await exchange(request: request, url: url, host: host, port: port, connection: connection, handshake: handshake)
+                    } onCancel: {
+                        connection.cancel()
+                    }
+                }
+                group.addTask {
+                    let nanos = UInt64(max(timeout, 0) * 1_000_000_000)
+                    try await Task.sleep(nanoseconds: nanos)
+                    throw PinnedHTTPError.timedOut
+                }
+                defer { group.cancelAll() }
+                do {
+                    guard let result = try await group.next() else { throw PinnedHTTPError.cancelled }
+                    return result
+                } catch is CancellationError {
+                    throw PinnedHTTPError.cancelled
+                } catch let error as PinnedHTTPError {
+                    throw error
+                } catch {
+                    throw Self.mapError(error)
+                }
+            }
+        } catch {
+            connection.cancel()
+            throw error
+        }
+    }
+
+    private static func exchange(
+        request: URLRequest,
+        url: URL,
+        host: String,
+        port: UInt16,
+        connection: NWConnection,
+        handshake: Handshake
+    ) async throws -> (Data, URLResponse) {
+        defer { connection.cancel() }
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    handshake.succeed()
+                case .failed(let error):
+                    handshake.fail(mapError(error))
+                case .cancelled:
+                    handshake.fail(PinnedHTTPError.cancelled)
+                default:
+                    break
+                }
+            }
+            handshake.arm(cont)
+            connection.start(queue: queue)
+        }
+
+        let payload = try encode(request: request, url: url, host: host, port: port)
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            connection.send(content: payload, completion: .contentProcessed { error in
+                if let error {
+                    cont.resume(throwing: mapError(error))
+                } else {
+                    cont.resume()
+                }
+            })
+        }
+
+        var collected = Data()
+        while true {
+            let (chunk, complete): (Data?, Bool) = try await withCheckedThrowingContinuation { cont in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
+                    if let error {
+                        cont.resume(throwing: mapError(error))
+                        return
+                    }
+                    cont.resume(returning: (data, isComplete))
+                }
+            }
+            if let chunk, !chunk.isEmpty {
+                collected.append(chunk)
+            }
+            if collected.count > maxHeaders + maxBody {
+                throw PinnedHTTPError.badResponse
+            }
+            if let parsed = try parseHTTP(collected, url: url, closed: complete) {
+                return parsed
+            }
+            if complete {
+                throw PinnedHTTPError.badResponse
+            }
+        }
+    }
+
+    private static func encode(request: URLRequest, url: URL, host: String, port: UInt16) throws -> Data {
+        let method = (request.httpMethod ?? "GET").uppercased()
+        var path = url.path
+        if path.isEmpty { path = "/" }
+        if let query = url.query, !query.isEmpty { path += "?" + query }
+        var headerLines: [String] = ["\(method) \(path) HTTP/1.1"]
+        var sent = Set<String>()
+        func add(_ name: String, _ value: String) {
+            let key = name.lowercased()
+            if sent.contains(key) { return }
+            sent.insert(key)
+            headerLines.append("\(name): \(value)")
+        }
+        add("Host", hostHeader(host: host, port: port, url: url))
+        add("Connection", "close")
+        add("Accept", "*/*")
+        if let fields = request.allHTTPHeaderFields {
+            for (name, value) in fields {
+                let key = name.lowercased()
+                if key == "host" || key == "connection" || key == "transfer-encoding" { continue }
+                add(name, value)
+            }
+        }
+        let body = request.httpBody ?? Data()
+        if request.allHTTPHeaderFields?.keys.contains(where: { $0.lowercased() == "content-length" }) != true {
+            add("Content-Length", "\(body.count)")
+        }
+        var message = Data(headerLines.joined(separator: "\r\n").utf8)
+        message.append(Data("\r\n\r\n".utf8))
+        message.append(body)
+        return message
+    }
+
+    private static func hostHeader(host: String, port: UInt16, url: URL) -> String {
+        let framed = host.contains(":") ? "[\(host)]" : host
+        if url.port != nil { return "\(framed):\(port)" }
+        return framed
+    }
+
+    private static func parseHTTP(_ data: Data, url: URL, closed: Bool) throws -> (Data, URLResponse)? {
+        let separator = Data([13, 10, 13, 10])
+        guard let range = data.range(of: separator) else {
+            if data.count > maxHeaders { throw PinnedHTTPError.badResponse }
+            return nil
+        }
+        let head = data[data.startIndex..<range.lowerBound]
+        guard let headText = String(data: head, encoding: .utf8) else { throw PinnedHTTPError.badResponse }
+        var lines = headText.split(separator: "\r\n", omittingEmptySubsequences: false).map(String.init)
+        guard let statusLine = lines.first, let status = statusCode(statusLine) else {
+            throw PinnedHTTPError.badResponse
+        }
+        lines.removeFirst()
+        var headers: [String: String] = [:]
+        var headersLower: [String: String] = [:]
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            headers[name] = value
+            headersLower[name.lowercased()] = value
+        }
+        var body = Data(data[range.upperBound...])
+        let methodHasBody = status != 204 && status != 304 && status != 205 && !(status >= 100 && status < 200)
+        if !methodHasBody {
+            body = Data()
+        } else if let lengthText = headersLower["content-length"], let length = Int(lengthText) {
+            if length < 0 || length > maxBody { throw PinnedHTTPError.badResponse }
+            if body.count < length { return nil }
+            body = Data(body.prefix(length))
+        } else if (headersLower["transfer-encoding"] ?? "").lowercased().contains("chunked") {
+            guard let decoded = try decodeChunked(body) else { return nil }
+            body = decoded
+        } else if closed {
+            if body.count > maxBody { throw PinnedHTTPError.badResponse }
+        } else {
+            return nil
+        }
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else {
+            throw PinnedHTTPError.badResponse
+        }
+        return (body, response)
+    }
+
+    /// Returns nil when more bytes are needed.
+    private static func decodeChunked(_ data: Data) throws -> Data? {
+        var index = data.startIndex
+        var body = Data()
+        while true {
+            guard let lineEnd = data[index...].range(of: Data([13, 10])) else { return nil }
+            let sizeLine = data[index..<lineEnd.lowerBound]
+            guard let sizeText = String(data: sizeLine, encoding: .utf8) else { throw PinnedHTTPError.badResponse }
+            let hex = sizeText.split(separator: ";", maxSplits: 1).first.map(String.init) ?? sizeText
+            guard let size = Int(hex.trimmingCharacters(in: .whitespacesAndNewlines), radix: 16), size >= 0 else {
+                throw PinnedHTTPError.badResponse
+            }
+            index = lineEnd.upperBound
+            if size == 0 {
+                if data[index...].range(of: Data([13, 10])) == nil && data[index...].isEmpty {
+                    return nil
+                }
+                return body
+            }
+            if data.distance(from: index, to: data.endIndex) < size + 2 { return nil }
+            let chunkEnd = data.index(index, offsetBy: size)
+            body.append(data[index..<chunkEnd])
+            if body.count > maxBody { throw PinnedHTTPError.badResponse }
+            guard data[chunkEnd..<data.index(chunkEnd, offsetBy: 2)].elementsEqual([13, 10]) else {
+                throw PinnedHTTPError.badResponse
+            }
+            index = data.index(chunkEnd, offsetBy: 2)
+        }
+    }
+
+    private static func statusCode(_ line: String) -> Int? {
+        let parts = line.split(separator: " ")
+        guard parts.count >= 2, parts[0].hasPrefix("HTTP/") else { return nil }
+        return Int(parts[1])
+    }
+
+    fileprivate static func mapError(_ error: Error) -> PinnedHTTPError {
+        if error is CancellationError { return .cancelled }
+        if let already = error as? PinnedHTTPError { return already }
+        if let url = error as? URLError {
+            switch url.code {
+            case .timedOut: return .timedOut
+            case .cancelled: return .cancelled
+            default: break
+            }
+        }
+        if let nw = error as? NWError {
+            switch nw {
+            case .posix(let code):
+                switch code {
+                case .ETIMEDOUT: return .timedOut
+                case .ECANCELED: return .cancelled
+                case .ECONNREFUSED, .EHOSTUNREACH, .ENETUNREACH, .EADDRNOTAVAIL, .ECONNRESET, .ENOTCONN, .EPIPE, .EHOSTDOWN:
+                    return .unreachable
+                default:
+                    return .unreachable
+                }
+            case .dns:
+                return .unreachable
+            case .tls:
+                return .tls
+            default:
+                return .tls
+            }
+        }
+        return .tls
+    }
+}
+
+/// Completes the TLS wait from the connection state or a refused pin, whichever is first.
+final class Handshake {
+    private let lock = NSLock()
+    private var taken = false
+    private var pending: Result<Void, Error>?
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    func arm(_ continuation: CheckedContinuation<Void, Error>) {
+        lock.lock()
+        if let pending {
+            taken = true
+            lock.unlock()
+            continuation.resume(with: pending)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func succeed() { finish(.success(())) }
+    func fail(_ error: Error) { finish(.failure(error)) }
+
+    private func finish(_ result: Result<Void, Error>) {
+        lock.lock()
+        if taken {
+            lock.unlock()
+            return
+        }
+        taken = true
+        let continuation = self.continuation
+        self.continuation = nil
+        if continuation == nil { pending = result }
+        lock.unlock()
+        continuation?.resume(with: result)
+    }
+}
+
+final class APIClient {
     var baseURL: URL
     var token: String
     var fingerprint: String
     private var grant: String?
 
-    /// A kept client holds its connection open between requests. A passing client lets it go after its last request.
+    /// Kept so existing callers can still pass this. Connections are made per request.
     private let keepsWarm: Bool
 
     init(baseURL: URL, token: String, fingerprint: String, keepsWarm: Bool = false) {
@@ -52,34 +400,9 @@ final class APIClient: NSObject, URLSessionDelegate {
     /// Each request waits at most this long for the server to answer.
     static let timeout: TimeInterval = 15
 
-    // One session for each client, made on the first request. A passing client ends it after its last request, so
-    // the session does not keep the client and its grant alive. A kept client ends it only in finish().
     private let lock = NSLock()
-    private var cachedSession: URLSession?
-    private var inFlight = 0
     /// How many requests the pin refused that have not yet said why. A count, so two refusals at once both say so.
     private var pinRefused = 0
-
-    private func beginRequest() -> URLSession {
-        lock.lock(); defer { lock.unlock() }
-        inFlight += 1
-        if let cachedSession { return cachedSession }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = Self.timeout
-        configuration.waitsForConnectivity = false
-        let made = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        cachedSession = made
-        return made
-    }
-
-    private func endRequest() {
-        lock.lock()
-        inFlight = max(0, inFlight - 1)
-        let done = (!keepsWarm && inFlight == 0) ? cachedSession : nil
-        if done != nil { cachedSession = nil }
-        lock.unlock()
-        done?.finishTasksAndInvalidate()
-    }
 
     private func takePinRefused() -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -88,37 +411,33 @@ final class APIClient: NSObject, URLSessionDelegate {
         return true
     }
 
-    /// Ends the session of this client after its running requests finish. A later request makes a new session.
-    func finish() {
-        lock.lock()
-        let old = cachedSession
-        cachedSession = nil
-        lock.unlock()
-        old?.finishTasksAndInvalidate()
-    }
+    /// Ends any kept connection. Connections are now made per request, so this is a no-op kept for callers.
+    func finish() {}
 
     /// Sends one request and turns each failure into a state the owner can read.
     private func perform(_ request: URLRequest) async throws -> Data {
-        let session = beginRequest()
-        defer { endRequest() }
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
-        } catch let error as URLError {
-            Logger(subsystem: "org.hmn", category: "network").error("urlerror \(error.code.rawValue, privacy: .public)")
+            (data, response) = try await PinnedHTTP.data(
+                for: request,
+                fingerprint: fingerprint,
+                timeout: Self.timeout,
+                onPinRefused: { [self] in
+                    self.lock.lock(); self.pinRefused += 1; self.lock.unlock()
+                }
+            )
+        } catch let error as PinnedHTTPError {
+            Logger(subsystem: "org.hmn", category: "network").error("transport \(String(describing: error), privacy: .public)")
             if takePinRefused() { throw HMNError.pin }
-            switch error.code {
+            switch error {
+            case .pin: throw HMNError.pin
             case .cancelled: throw HMNError.cancelled
             case .timedOut: throw HMNError.timedOut
-            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .cannotFindHost:
-                throw HMNError.unreachable
-            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .secureConnectionFailed, .clientCertificateRejected:
-                throw HMNError.tls
-            case .appTransportSecurityRequiresSecureConnection:
-                throw HMNError.message("The phone blocked the connection to your HMN.")
-            default:
-                throw HMNError.message("Your HMN did not answer (\(error.code.rawValue)). Try again in a moment.")
+            case .unreachable: throw HMNError.unreachable
+            case .tls: throw HMNError.tls
+            case .invalidRequest: throw HMNError.message(ServerAddress.notHTTPS)
+            case .badResponse: throw HMNError.message("Your HMN gave an answer that this phone cannot read.")
             }
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -524,41 +843,4 @@ final class APIClient: NSObject, URLSessionDelegate {
         return try decoder.decode(T.self, from: data)
     }
 
-    // The completion-handler form is the one URLSession reliably calls for
-    // `data(for:)`. The async overload can sit unanswered until the 8-second
-    // timeout, and the app then says the server did not answer, even when the pin matches.
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        guard let trust = challenge.protectionSpace.serverTrust,
-              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first else {
-            lock.lock(); pinRefused += 1; lock.unlock()
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        let der = SecCertificateCopyData(leaf) as Data
-        let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        guard CertPin.matches(expected: fingerprint, actual: digest) else {
-            lock.lock(); pinRefused += 1; lock.unlock()
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        // The pin is the identity check. After it matches, accept this certificate even
-        // if default evaluation would still fail: the private cert names localhost, not
-        // the LAN or Tailscale address the phone types.
-        SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, nil))
-        SecTrustSetAnchorCertificates(trust, [leaf] as CFArray)
-        SecTrustSetAnchorCertificatesOnly(trust, true)
-        var error: CFError?
-        _ = SecTrustEvaluateWithError(trust, &error)
-        SecTrustSetExceptions(trust, SecTrustCopyExceptions(trust))
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
 }
