@@ -47,7 +47,7 @@ curl --cacert "$CA" -H "Authorization: Bearer $HMN_OWNER_KEY" -H "Content-Type: 
 - The morning and evening screens show the children's routines that are due today, one row for each child: what is left, or "all done". A tick on a phone changes the picture, so the fridge shows it at its next refresh.
 - The evening screen gives the newest list (a project of the kind `list`) its own card, with a yellow rail and black text. The list keeps its pane when the evening is full. A list above Household is not on the fridge.
 - The screen is four Garden-style cards under a header with the HMN mark: a dark focus pane for this moment (white on black), and three light panes for the rest of the window. Type is IBM Plex, already in the server, drawn as 1-bit glyphs. Colour is for marks, a list rail, and one yellow band — not for the words themselves. A pane that cannot show every row ends with "+N more". The picture still fits 800×480.
-- The image name changes only when the picture changes, and the display asks again every ten minutes or at the next window. So the panel refreshes only for a change.
+- The image name changes only when the picture changes, and the display asks again every ten minutes or at the next window. So the panel refreshes only for a change. The name is `fr-week-` (or morning, evening, quiet), a short hash, and a ten-digit time, at most 31 characters — the form the firmware keeps.
 - The image is `GET /api/trmnl/fridge.png` (or `.bmp` for a black and white panel). It answers 404 for every key that is not a household display.
 
 ### The TRMNL BWRY (black, white, red, yellow)

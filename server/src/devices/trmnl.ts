@@ -293,7 +293,8 @@ export function fridgeBody(hmn: Hmn, access: Access, token: string, origin: stri
   return {
     status: 0,
     image_url: `${origin}/api/trmnl/fridge.${format}?access_token=${encodeURIComponent(token)}&screen=${id}&palette=${palette}`,
-    filename: `fr-${id}-${sha256hex(bytes).slice(0, 10)}`,
+    // The firmware keeps a file only when the name ends in a 10-digit time, and shortens a name over 31 characters.
+    filename: imageName(`fr-${id}`, bytes, new Date(hmnNow(hmn))),
     // Ask again at the next window, and every ten minutes, so that a change shows. The same name is no redraw.
     refresh_rate: Math.min(600, hmn.fridgeSecondsToNextWindow()),
     reset_firmware: false,

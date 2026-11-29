@@ -132,7 +132,8 @@ test("the fridge reads Household, a Public display does not, and the image name 
     const body = await display(app, fridgeKey, "41:B4:10:39:A1:51");
     expect(body.screen).toBe("morning");
     expect(body.image_url).toContain("/api/trmnl/fridge.png");
-    expect(body.filename).toMatch(/^fr-morning-[0-9a-f]{10}$/);
+    expect(body.filename).toMatch(/^fr-morning-[0-9a-f]{6}-\d{10}$/);
+    expect(body.filename.length).toBeLessThanOrEqual(31);
     expect(body.refresh_rate).toBeLessThanOrEqual(600);
 
     const { access } = displayAccess(app.hmn, fridgeKey, FRIDGE_IP);
