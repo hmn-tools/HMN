@@ -516,21 +516,27 @@ final class APIClient: NSObject, URLSessionDelegate {
         return try decoder.decode(T.self, from: data)
     }
 
+    // The completion-handler form is the one URLSession reliably calls for
+    // `data(for:)`. The async overload can sit unanswered until the 8-second
+    // timeout, and the app then says the server did not answer, even when the pin matches.
     func urlSession(
         _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge
-    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first else {
-            return (.cancelAuthenticationChallenge, nil)
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
         }
         let der = SecCertificateCopyData(leaf) as Data
         let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
         guard !fingerprint.isEmpty, digest == fingerprint.lowercased() else {
             lock.lock(); pinRefused += 1; lock.unlock()
-            return (.cancelAuthenticationChallenge, nil)
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
         }
         // The pin is the identity check. The private certificate names localhost, not the
         // LAN or Tailscale address the phone types, so default hostname evaluation would
@@ -541,8 +547,9 @@ final class APIClient: NSObject, URLSessionDelegate {
         var error: CFError?
         guard SecTrustEvaluateWithError(trust, &error) else {
             lock.lock(); pinRefused += 1; lock.unlock()
-            return (.cancelAuthenticationChallenge, nil)
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
         }
-        return (.useCredential, URLCredential(trust: trust))
+        completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }

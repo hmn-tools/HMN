@@ -6,6 +6,8 @@ Update the server and the iPhone app together.
 
 ### Before you update
 
+- Pairing at a Tailscale address applies the certificate fingerprint from the pair form on that first request. The trust challenge uses the completion-handler path, so a matching pin is accepted instead of the request sitting until it times out and the app says "Your HMN did not answer."
+
 - The iPhone app can finish pairing at a Tailscale address when the certificate pin matches. The private certificate names localhost, not the tailnet address, so after the connection starts, default hostname evaluation could still refuse it and the app said "Your HMN did not answer." The pin is the identity check; hostname is not required when it matches.
 
 - An agent key with a list of allowed areas now reads only those areas. Before, it could also read every row with no area, and every area row. If one of your keys has an area list and needs rows with no area, turn on "Items with no area" on its Job card after the update (the word `none` in `allow_areas`).

@@ -63,6 +63,7 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .onDisappear { session.persistConnection() }
             .task {
+                guard session.isPaired else { return }
                 spend = try? await session.client().modelSpend()
                 hidden = (try? await session.client().me())?.credential.forcedCeiling != nil
             }
@@ -132,6 +133,10 @@ struct SettingsView: View {
 
     private func pair() async {
         do {
+            let pin = session.fingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !pin.isEmpty else { throw HMNError.message("Enter the certificate fingerprint from your HMN.") }
+            session.fingerprint = pin
+            session.persistConnection()
             _ = try ServerAddress.parse(session.serverURL)
             let result = try await session.client().pair(code: code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), name: "iPhone")
             try session.savePairing(secret: result.secret)
