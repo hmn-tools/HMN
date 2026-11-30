@@ -377,3 +377,47 @@ test("a monthly rule reads a list of weekdays and a position in the month", () =
   expect(dates("FREQ=MONTHLY;BYSETPOS=1")).toEqual(["2026-11-02"]);
   expect(dates("FREQ=WEEKLY;BYDAY=MO,WE;BYSETPOS=1")).toEqual(["2026-11-02"]);
 });
+
+test("a review calendar files one waiting create, and a leftover create is approved without a second copy", async () => {
+  const app = testApp();
+  try {
+    const held = await addCalendar(app, { title: "A shared calendar", area_id: "area_work", approval: "review" });
+    const ics = vcal(["UID:held-once", "SUMMARY:Example shared event", "DTSTART;VALUE=DATE:20261111"]);
+    const first = await tick(app, held, ics);
+    expect(first).toEqual([expect.objectContaining({ op: "create", external_id: "held-once", status: "pending" })]);
+    const again = await tick(app, held, ics);
+    expect(again).toEqual([expect.objectContaining({ id: first[0]!.id, op: "create", external_id: "held-once", status: "pending" })]);
+    const pending = await call(app, "/api/v1/proposals?status=pending&source=plugin:calendar", owner(app));
+    expect((pending.json as { proposals: unknown[] }).proposals).toHaveLength(1);
+
+    // A second waiting create, as when a tick filed one before the first was approved.
+    app.hmn.store.db
+      .query(
+        `INSERT INTO proposals (
+          id, agent_name, key_id, op, entity_type, entity_id, payload, reason, read_set, tier, status, created_at, decided_at, decided_by,
+          model_id, model_version, source_key, expires_on, source, idempotency_key
+        )
+        SELECT 'proposal_leftover_create', agent_name, key_id, op, entity_type, entity_id, payload, reason, read_set, tier, status, created_at, decided_at, decided_by,
+          model_id, model_version, source_key, expires_on, source, idempotency_key
+        FROM proposals WHERE id = ?`,
+      )
+      .run(first[0]!.id);
+
+    const approved = await call(app, `/api/v1/proposals/${first[0]!.id}/approve`, { method: "POST", ...owner(app) });
+    expect(approved.status).toBe(200);
+    const live = event(app, "held-once");
+    expect(live).not.toBeNull();
+
+    const leftover = await call(app, "/api/v1/proposals/proposal_leftover_create/approve", { method: "POST", ...owner(app) });
+    expect(leftover.status).toBe(200);
+    expect(event(app, "held-once")?.id).toBe(live!.id);
+    const copies = app.hmn.store.db.query("SELECT id FROM entities WHERE deleted_at IS NULL AND external_id = ?").all("held-once") as Array<{ id: string }>;
+    expect(copies).toHaveLength(1);
+
+    const undone = await call(app, "/api/v1/proposals/proposal_leftover_create/undo", { method: "POST", ...owner(app) });
+    expect(undone.status).toBe(200);
+    expect(event(app, "held-once")?.id).toBe(live!.id);
+  } finally {
+    app.close();
+  }
+});

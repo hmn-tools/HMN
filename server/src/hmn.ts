@@ -1300,25 +1300,56 @@ export class Hmn {
         const entity = asObject(payload.entity);
         const type = requiredString(entity.type) as EntityType;
         this.knownType(type);
-        entityId = randomId(type);
-        this.writeEntity(access, entityId, type, { ...entity, tier: entity.tier ?? row.tier }, null, origin, row.agent_name);
-        const links = Array.isArray(payload.links) ? payload.links : [];
-        for (const link of links) {
-          const item = asObject(link);
-          const toId = requiredString(item.to_id);
-          const to = this.mustLive(toId);
-          const now = this.now().toISOString();
-          const linkId = randomId("link");
-          this.store.db
-            .query(
-              `INSERT INTO links (id, from_type, from_id, to_type, to_id, rel, origin, origin_ref, tier, created_at, deleted_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'agent', ?, NULL, ?, NULL)`,
-            )
-            .run(linkId, type, entityId, to.type, to.id, requiredString(item.rel), row.agent_name, now);
-          applied.link_ids.push(linkId);
+        const sourceId = typeof entity.source_id === "string" ? entity.source_id : null;
+        const externalId = typeof entity.external_id === "string" ? entity.external_id : null;
+        const already =
+          sourceId && externalId
+            ? (this.store.db
+                .query("SELECT id FROM entities WHERE deleted_at IS NULL AND source_id = ? AND external_id = ?")
+                .get(sourceId, externalId) as { id: string } | null)
+            : null;
+        // A create for a calendar event that is already on the mirror is approved against that row.
+        // It does not make a second copy. Undo must not remove the row this proposal did not write,
+        // so the undo record is left empty.
+        let reused = Boolean(already);
+        if (already) {
+          entityId = already.id;
+        } else {
+          entityId = randomId(type);
+          try {
+            this.writeEntity(access, entityId, type, { ...entity, tier: entity.tier ?? row.tier }, null, origin, row.agent_name);
+          } catch (error) {
+            const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+            const existing =
+              code === "SQLITE_CONSTRAINT_UNIQUE" && sourceId && externalId
+                ? (this.store.db
+                    .query("SELECT id FROM entities WHERE deleted_at IS NULL AND source_id = ? AND external_id = ?")
+                    .get(sourceId, externalId) as { id: string } | null)
+                : null;
+            if (!existing) throw error;
+            entityId = existing.id;
+            reused = true;
+          }
         }
-        applied.entity_id = entityId;
-        applied.version_id = this.headVersionId(entityId);
+        if (!reused) {
+          const links = Array.isArray(payload.links) ? payload.links : [];
+          for (const link of links) {
+            const item = asObject(link);
+            const toId = requiredString(item.to_id);
+            const to = this.mustLive(toId);
+            const now = this.now().toISOString();
+            const linkId = randomId("link");
+            this.store.db
+              .query(
+                `INSERT INTO links (id, from_type, from_id, to_type, to_id, rel, origin, origin_ref, tier, created_at, deleted_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'agent', ?, NULL, ?, NULL)`,
+              )
+              .run(linkId, type, entityId, to.type, to.id, requiredString(item.rel), row.agent_name, now);
+            applied.link_ids.push(linkId);
+          }
+          applied.entity_id = entityId;
+          applied.version_id = this.headVersionId(entityId);
+        }
       } else if (row.op === "update") {
         const target = requiredString(payload.id);
         const existing = this.mustLive(target);
@@ -2932,6 +2963,34 @@ export class Hmn {
       } else if (needed) {
         const own = isTier(draft.entity.tier) ? draft.entity.tier : "personal";
         draft.entity.tier = stricterTier(needed, own);
+      }
+      const externalId = typeof draft.entity.external_id === "string" ? draft.entity.external_id : null;
+      // A later tick does not file a second create or update while the first is still waiting.
+      if (id === "calendar" && (draft.op === "create" || draft.op === "update")) {
+        const waiting =
+          draft.op === "create" && externalId
+            ? (this.store.db
+                .query(
+                  `SELECT id, status FROM proposals
+                   WHERE source = ? AND status = 'pending' AND op = 'create'
+                     AND json_extract(payload, '$.entity.external_id') = ?
+                   ORDER BY created_at ASC LIMIT 1`,
+                )
+                .get(`plugin:${id}`, externalId) as { id: string; status: string } | null)
+            : draft.op === "update" && typeof draft.id === "string"
+              ? (this.store.db
+                  .query(
+                    `SELECT id, status FROM proposals
+                     WHERE source = ? AND status = 'pending' AND op = 'update'
+                       AND json_extract(payload, '$.id') = ?
+                     ORDER BY created_at ASC LIMIT 1`,
+                  )
+                  .get(`plugin:${id}`, draft.id) as { id: string; status: string } | null)
+              : null;
+        if (waiting) {
+          created.push({ id: waiting.id, op: draft.op, external_id: externalId, status: waiting.status });
+          continue;
+        }
       }
       let proposal;
       try {

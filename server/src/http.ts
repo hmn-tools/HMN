@@ -55,7 +55,10 @@ function bytes(body: Uint8Array, contentType: string): Response {
 
 function failure(error: unknown): Response {
   if (error instanceof ApiError) return json({ error: { code: error.code, message: error.message } }, error.status);
-  console.error("hmn request failed");
+  const name = error instanceof Error ? error.name : "unknown";
+  const code = error && typeof error === "object" && "code" in error && typeof (error as { code: unknown }).code === "string" ? (error as { code: string }).code : "";
+  // The message of an unexpected error can hold a secret, such as a calendar address. The name and the code do not.
+  console.error("hmn request failed", name, code);
   return json({ error: { code: "internal", message: "The server could not finish that." } }, 500);
 }
 
