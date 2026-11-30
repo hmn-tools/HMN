@@ -203,9 +203,9 @@ struct HMNWidgetView: View {
         .containerBackground(WidgetColor.card, for: .widget)
     }
 
-    /// Overdue and due today first, then today's routines, then later dates, so a quiet task list is not a blank widget.
+    /// Overdue and due today first, then soon and later dates, then today's routines, so daily habits do not hide what is next.
     private static func mediumItems(_ screen: WidgetScreen) -> [WidgetScreen.Item] {
-        let order = ["overdue", "due", "routines", "watch", "family", "calendar", "coming"]
+        let order = ["overdue", "due", "watch", "family", "calendar", "coming", "routines"]
         var seen = Set<String>()
         var rows: [WidgetScreen.Item] = []
         for id in order {
