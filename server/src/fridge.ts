@@ -332,16 +332,15 @@ function clock(item: EntityView, timeZone: string): string {
   return zoned(new Date(item.due_at), timeZone).hm;
 }
 
-function dayName(item: EntityView, timeZone: string): string {
-  const when = item.due_at!.length === 10 ? new Date(`${item.due_at}T12:00:00Z`) : new Date(item.due_at!);
-  return zoned(when, timeZone).weekday;
+function shortDayDate(zone: { weekday: string; day: string }): string {
+  return `${zone.weekday.toUpperCase()} ${zone.day}`;
 }
 
 function dayAndClock(item: EntityView, timeZone: string): string {
   const when = item.due_at!.length === 10 ? new Date(`${item.due_at}T12:00:00Z`) : new Date(item.due_at!);
   const zone = zoned(when, timeZone);
   const time = hasClock(item.due_at!) ? ` ${zone.hm}` : "";
-  return `${zone.weekday}${time}`;
+  return `${shortDayDate(zone)}${time}`;
 }
 
 function routineItems(all: EntityView[], links: SourcedLink[], zone: { dateKey: string; weekday: string }, used: string[]): FridgeItem[] {
@@ -481,7 +480,7 @@ function comingItems(
 }
 
 function rowWeekday(key: string, timeZone: string): string {
-  return zoned(new Date(`${key}T12:00:00Z`), timeZone).weekday;
+  return shortDayDate(zoned(new Date(`${key}T12:00:00Z`), timeZone));
 }
 
 /**

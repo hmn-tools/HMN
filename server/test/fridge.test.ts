@@ -374,7 +374,7 @@ test("this week shows the first item of later days before filling today, and lef
     const late = app.hmn.fridgeScreen(access, "quiet");
     const focus = late.panes.find((pane) => pane.id === "focus")!;
     expect(focus.title).toBe("Example Friday dinner");
-    expect(focus.kicker).toBe("Fri");
+    expect(focus.kicker).toBe("FRI 04");
     expect(late.week_days).toHaveLength(7);
     expect(late.week_days!.some((day) => day.items.some((row) => row.text === "Example Friday dinner"))).toBe(true);
   } finally {
@@ -437,10 +437,12 @@ test("a thin evening promotes the next household item, and the week row is a hor
     const evening = app.hmn.fridgeScreen(displayAccess(app.hmn, key, FRIDGE_IP).access, "evening");
     const focus = evening.panes.find((pane) => pane.id === "focus")!;
     expect(focus.title).toBe("Example NexGard");
-    expect(focus.kicker).toBe("Tue");
+    expect(focus.kicker).toBe("TUE 01");
     const coming = evening.panes.find((pane) => pane.id === "coming");
-    expect(coming?.items.some((row) => row.text === "Example concert")).toBe(true);
-    expect(coming?.items.some((row) => row.text === "Example holidays")).toBe(true);
+    const concert = coming?.items.find((row) => row.text === "Example concert");
+    expect(concert?.time).toBe("THU 10 11:00");
+    const holidays = coming?.items.find((row) => row.text === "Example holidays");
+    expect(holidays?.time).toBe("MON 14 14:00");
     expect(JSON.stringify(evening)).not.toContain("🏖️");
     const texts = JSON.stringify(evening);
     expect(texts).not.toContain("Example private dinner");
