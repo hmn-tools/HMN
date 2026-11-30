@@ -9,6 +9,8 @@ struct ConnectedView: View {
     @State private var revoking: Connection?
     /// The credential of this phone. It is not offered for revoke here: Settings pairs the phone again.
     @State private var myId: String?
+    /// The agent and view keys by id, so a key's card opens its page, as it does in Keys.
+    @State private var keys: [String: AgentKey] = [:]
 
     var body: some View {
         ScrollView {
@@ -41,14 +43,22 @@ struct ConnectedView: View {
     private func card(_ item: Connection) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(Self.shownName(item)).font(Theme.row)
-                        if item.id == myId {
-                            Text("This phone").font(Theme.small).foregroundStyle(Theme.tealDark)
+                if let key = keys[item.id] {
+                    NavigationLink {
+                        AgentPageView(key: key)
+                    } label: {
+                        HStack(spacing: 8) {
+                            heading(item)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.stone)
+                                .accessibilityHidden(true)
                         }
+                        .contentShape(Rectangle())
                     }
-                    Text(line(item)).font(Theme.small).foregroundStyle(Theme.stone)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens what it can see and what it did")
+                } else {
+                    heading(item)
                 }
                 Spacer()
                 if canRevoke(item) {
@@ -67,6 +77,18 @@ struct ConnectedView: View {
             }
         }
         .card()
+    }
+
+    private func heading(_ item: Connection) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Self.shownName(item)).font(Theme.row).foregroundStyle(Theme.ink)
+                if item.id == myId {
+                    Text("This phone").font(Theme.small).foregroundStyle(Theme.tealDark)
+                }
+            }
+            Text(line(item)).font(Theme.small).foregroundStyle(Theme.stone)
+        }
     }
 
     /// The owner key runs the menu bar, and this phone is the one in your hand. Neither is revoked from here.
@@ -102,6 +124,10 @@ struct ConnectedView: View {
         do {
             connections = try await session.client().connections()
             myId = try? await session.client().me().credential.id
+            // A failure here only takes away the links. The list itself still shows.
+            if let list = try? await session.client().agentKeys() {
+                keys = Dictionary(list.keys.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            }
             message = nil
         } catch {
             message = error.localizedDescription
