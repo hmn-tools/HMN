@@ -10,6 +10,8 @@ const TODAY_FIXTURES = 3;
 const TODAY_ROWS_MAX = 4;
 /** A fixture is on Today when it starts within this many hours. */
 const TODAY_FIXTURE_HOURS = 36;
+/** The home-screen widget (and a lock fallback) look this many days ahead for what is coming. */
+const WIDGET_HORIZON_DAYS = 14;
 export const DECK = [
   { id: "today", label: "today", ready: true },
   { id: "upcoming", label: "upcoming", ready: true },
@@ -106,6 +108,65 @@ function weekdayDate(due: string, timeZone: string): string {
 function clockOf(due: string, timeZone: string): string | null {
   if (!hasClock(due)) return null;
   return zoned(new Date(due), timeZone).hm;
+}
+
+/** "TUE 01/12" or "TUE 01/12 08:30": a short day-first date, so next week is not read as this week. */
+function shortWhen(due: string, timeZone: string): string {
+  const when = due.length === 10 ? new Date(`${due}T12:00:00Z`) : new Date(due);
+  const zone = zoned(when, timeZone);
+  const day = `${zone.weekday.toUpperCase()} ${zone.day}/${zone.month}`;
+  return hasClock(due) ? `${day} ${zone.hm}` : day;
+}
+
+function itemWhen(item: EntityView, due: string, timeZone: string): { title: string; subtitle: string } {
+  const short = typeof item.properties.short_title === "string" ? item.properties.short_title : item.title;
+  return { title: short, subtitle: shortWhen(due, timeZone) };
+}
+
+function horizonEnd(now: Date, timeZone: string, days: number): string {
+  const today = zoned(now, timeZone).dateKey;
+  const date = new Date(`${today}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function habitDueKey(item: EntityView, now: Date, timeZone: string, horizon: number): string | null {
+  const today = zoned(now, timeZone).dateKey;
+  for (let offset = 0; offset <= horizon; offset++) {
+    const date = new Date(`${today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    const key = date.toISOString().slice(0, 10);
+    const parts = zoned(new Date(`${key}T12:00:00Z`), timeZone);
+    if (habitDue(item.properties, { weekday: parts.weekday, day: parts.day })) return key;
+  }
+  return null;
+}
+
+type HorizonHit = { item: EntityView; due: string; sort: string };
+
+function horizonHits(
+  views: Iterable<EntityView>,
+  now: Date,
+  timeZone: string,
+  fixtureKinds: Set<string>,
+  horizon: number,
+): HorizonHit[] {
+  const today = zoned(now, timeZone).dateKey;
+  const end = horizonEnd(now, timeZone, horizon);
+  const hits: HorizonHit[] = [];
+  for (const item of views) {
+    if (item.type === "event" && item.due_at && !eventOver(item, now, timeZone, fixtureKinds.has(item.kind ?? ""))) {
+      const key = dueDateKey(item.due_at, timeZone);
+      if (key <= end) hits.push({ item, due: item.due_at, sort: item.due_at });
+    } else if (item.type === "task" && item.status === "open" && item.due_at) {
+      const key = dueDateKey(item.due_at, timeZone);
+      if (key >= today && key <= end) hits.push({ item, due: item.due_at, sort: item.due_at });
+    } else if (item.type === "habit" && item.status !== "paused") {
+      const key = habitDueKey(item, now, timeZone, horizon);
+      if (key) hits.push({ item, due: key, sort: `${key}T23:59:59` });
+    }
+  }
+  return hits.sort((a, b) => a.sort.localeCompare(b.sort) || a.item.title.localeCompare(b.item.title));
 }
 
 export function buildToday(input: ScreenInput): TodayScreen {
@@ -293,11 +354,46 @@ function assemble(
   const nextEvent = upcomingEvents.find((event) => !hasClock(event.due_at!) ? dueDateKey(event.due_at!, timeZone) > zone.dateKey : Date.parse(event.due_at!) >= now.getTime()) ?? upcomingEvents[0] ?? null;
   let next: TodayScreen["next"] = null;
   if (nextEvent) {
-    const short = typeof nextEvent.properties.short_title === "string" ? nextEvent.properties.short_title : nextEvent.title;
-    const when = nextEvent.due_at ? weekdayDate(nextEvent.due_at, timeZone) : "";
-    const clock = nextEvent.due_at ? clockOf(nextEvent.due_at, timeZone) : null;
-    const line = clock ? `${when} · ${clock}` : when;
-    next = { title: short, subtitle: line };
+    if ((surface === "widget" || surface === "lock") && nextEvent.due_at) {
+      next = itemWhen(nextEvent, nextEvent.due_at, timeZone);
+    } else {
+      const short = typeof nextEvent.properties.short_title === "string" ? nextEvent.properties.short_title : nextEvent.title;
+      const when = nextEvent.due_at ? weekdayDate(nextEvent.due_at, timeZone) : "";
+      const clock = nextEvent.due_at ? clockOf(nextEvent.due_at, timeZone) : null;
+      const line = clock ? `${when} · ${clock}` : when;
+      next = { title: short, subtitle: line };
+    }
+  }
+  // When Today has no family, calendar, or fixture next, the widget and lock still need the soonest household
+  // or personal (widget only) date in the next two weeks, including a monthly habit.
+  const fixtureKinds = roles.fixtureEvent ?? new Set<string>();
+  if ((surface === "widget" || surface === "lock") && !next) {
+    const hit = horizonHits(views.values(), now, timeZone, fixtureKinds, WIDGET_HORIZON_DAYS)[0];
+    if (hit) next = itemWhen(hit.item, hit.due, timeZone);
+  }
+  if (surface === "widget") {
+    const used = new Set(sections.flatMap((section) => section.items.map((item) => item.id)));
+    // Today's due habits are already in Routines; keep Coming up for what is after today, plus today events
+    // that did not land in another section.
+    const coming = horizonHits(views.values(), now, timeZone, fixtureKinds, WIDGET_HORIZON_DAYS).filter((hit) => {
+      if (used.has(hit.item.id)) return false;
+      if (hit.item.type === "habit") return (hit.due.length === 10 ? hit.due : dueDateKey(hit.due, timeZone)) > zone.dateKey;
+      return true;
+    });
+    if (coming.length) {
+      sections.push({
+        id: "coming",
+        label: "Coming up",
+        ...(coming.length > TODAY_ROWS_MAX ? { trailing: `${TODAY_ROWS_MAX} of ${coming.length}` } : {}),
+        items: coming.slice(0, TODAY_ROWS_MAX).map((hit) => ({
+          id: hit.item.id,
+          title: hit.item.title,
+          subtitle: shortWhen(hit.due, timeZone),
+          glyph: hit.item.type === "task" || hit.item.type === "habit" ? ("checkbox" as const) : ("date" as const),
+          done: false,
+        })),
+      });
+    }
   }
   const ids = sections.flatMap((section) => section.items.map((item) => item.id));
   if (self) ids.push(self.id);

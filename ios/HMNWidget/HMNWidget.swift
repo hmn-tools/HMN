@@ -11,7 +11,7 @@ struct WidgetScreen: Decodable {
     var sections: [Section]
     struct Next: Decodable { var title: String; var subtitle: String }
     struct Section: Decodable { var id: String; var items: [Item] }
-    struct Item: Decodable { var title: String }
+    struct Item: Decodable { var title: String; var subtitle: String?; var done: Bool? }
 }
 
 private enum WidgetSnapshot {
@@ -169,9 +169,7 @@ struct HMNWidgetView: View {
     }
 
     private func medium(_ screen: WidgetScreen) -> some View {
-        let overdue = screen.sections.first { $0.id == "overdue" }?.items ?? []
-        let dueToday = screen.sections.first { $0.id == "due" }?.items ?? []
-        let all = overdue + dueToday
+        let all = Self.mediumItems(screen)
         let due = all.prefix(3)
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -183,12 +181,16 @@ struct HMNWidgetView: View {
             .font(WidgetFont.label)
             .foregroundStyle(WidgetColor.stone)
             if due.isEmpty {
-                Text("Nothing due.").font(WidgetFont.small).foregroundStyle(WidgetColor.graphite)
+                Text("Nothing coming.").font(WidgetFont.small).foregroundStyle(WidgetColor.graphite)
             }
             ForEach(Array(due.enumerated()), id: \.offset) { _, item in
                 HStack(spacing: 8) {
                     Circle().stroke(WidgetColor.graphite, lineWidth: 1.2).frame(width: 14, height: 14)
                     Text(item.title).font(WidgetFont.row).foregroundStyle(WidgetColor.ink).lineLimit(1)
+                    if let when = item.subtitle, !when.isEmpty {
+                        Spacer(minLength: 4)
+                        Text(when).font(WidgetFont.small).foregroundStyle(WidgetColor.stone).lineLimit(1)
+                    }
                 }
             }
             if all.count > due.count {
@@ -199,6 +201,23 @@ struct HMNWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(14)
         .containerBackground(WidgetColor.card, for: .widget)
+    }
+
+    /// Overdue and due today first, then today's routines, then later dates, so a quiet task list is not a blank widget.
+    private static func mediumItems(_ screen: WidgetScreen) -> [WidgetScreen.Item] {
+        let order = ["overdue", "due", "routines", "watch", "family", "calendar", "coming"]
+        var seen = Set<String>()
+        var rows: [WidgetScreen.Item] = []
+        for id in order {
+            for item in screen.sections.first(where: { $0.id == id })?.items ?? [] {
+                if item.done == true { continue }
+                let key = item.title + "\0" + (item.subtitle ?? "")
+                if seen.contains(key) { continue }
+                seen.insert(key)
+                rows.append(item)
+            }
+        }
+        return rows
     }
 
     private var captureButton: some View {

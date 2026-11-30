@@ -6,6 +6,8 @@ Update the server and the iPhone app together.
 
 ### Before you update
 
+- The home-screen widget already reads Personal. It was often blank because it only listed tasks due today, and that list was empty. It now also shows today's routines and what is coming in the next two weeks, with short day-first dates such as TUE 01/12. Lock Screen and StandBy stay at Household; when tonight is quiet they can still name the next household date.
+
 - The fridge keeps its four cards and adds a seven-day row at the bottom: day letters, dates, and short cues, not the full event. When the next two days are quiet, the focus pane takes the next household item and an empty card becomes Coming up, so later dates (and a monthly habit) are not left off the board. Day letters in that row now draw correctly, titles drop emoji the panel cannot show, and Coming up's leftover count fits the shorter cards. Coming up (and a focus kicker for a later day) uses a short date such as TUE 01 or THU 10 11:00, so a date next week is not read as this week.
 
 - The button at the top of Today that opens Settings is a menu icon, not the filter sliders.
