@@ -293,7 +293,7 @@ export function calendarDrafts(
         },
       },
       links: family ? known.map((person) => ({ rel: "with", to_type: "person", to_id: person.id })) : [],
-      reason: family ? "A family date from the calendar." : "A calendar event. Unknown names were not added as people.",
+      reason: family ? "A family date from the calendar." : unknown.length ? "A calendar event. Unknown names were not added as people." : "A calendar event.",
     });
   }
   if (options.mirror && options.complete && options.today) {

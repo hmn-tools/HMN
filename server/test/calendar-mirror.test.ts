@@ -421,3 +421,29 @@ test("a review calendar files one waiting create, and a leftover create is appro
     app.close();
   }
 });
+
+test("an ordinary calendar event is just a calendar event, and unknown names are named only when they appear", () => {
+  const ordinary = calendarDrafts(
+    parseIcs(vcal(["UID:cut", "SUMMARY:Example haircut", "DTSTART;TZID=Australia/Perth:20261111T130000"]), options),
+    [],
+    { id: "source_example", areaId: "area_home", tier: "household" },
+    [],
+    { mirror: true },
+  );
+  expect(ordinary).toEqual([expect.objectContaining({ op: "create", reason: "A calendar event." })]);
+
+  const withUnknown = calendarDrafts(
+    parseIcs(
+      vcal(["UID:visit", "SUMMARY:Example visit", "DTSTART;VALUE=DATE:20261111", "ATTENDEE;CN=Example Guest:mailto:guest@example.com"]),
+      options,
+    ),
+    [],
+    { id: "source_example", areaId: "area_home", tier: "household" },
+    [],
+    { mirror: true },
+  );
+  expect(withUnknown).toEqual([
+    expect.objectContaining({ op: "create", reason: "A calendar event. Unknown names were not added as people." }),
+  ]);
+});
+

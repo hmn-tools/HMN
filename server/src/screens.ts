@@ -102,7 +102,12 @@ export function summaryLine(due: number, family: number, quiet: number, surface:
 function weekdayDate(due: string, timeZone: string): string {
   const when = due.length === 10 ? new Date(`${due}T12:00:00Z`) : new Date(due);
   const zone = zoned(when, timeZone);
-  return `${zone.weekday} ${Number(zone.day)}/${zone.month}`;
+  return `${zone.weekday.toUpperCase()} ${zone.day}/${zone.month}`;
+}
+
+/** The date on Today and the rest of the deck: "WED 02/12", with no year. */
+function screenDateLabel(zone: { weekday: string; day: string; month: string }): string {
+  return `${zone.weekday.toUpperCase()} ${zone.day}/${zone.month}`;
 }
 
 function clockOf(due: string, timeZone: string): string | null {
@@ -259,13 +264,11 @@ function assemble(
       items: family.slice(0, TODAY_ROWS_MAX).map((event) => {
         const person = peerNamed(links, event.id, ["with"], ["person"]);
         const title = person && !event.title.includes(person) ? `${person} · ${event.title}` : event.title;
-        const when = event.due_at ? weekdayDate(event.due_at, timeZone) : "";
-        const clock = event.due_at ? clockOf(event.due_at, timeZone) : null;
         const day = event.due_at ? String(Number(dueDateKey(event.due_at, timeZone).slice(8, 10))) : "";
         return {
           id: event.id,
           title,
-          subtitle: clock ? `${when} · ${clock}` : when,
+          subtitle: event.due_at ? shortWhen(event.due_at, timeZone) : "",
           glyph: "date" as const,
           done: false,
           date_mark: day,
@@ -297,14 +300,11 @@ function assemble(
       label: "To watch",
       ...(watchToday.length > TODAY_FIXTURES ? { trailing: String(watchToday.length) } : {}),
       items: watchToday.slice(0, TODAY_FIXTURES).map((event) => {
-        const when = event.due_at ? weekdayDate(event.due_at, timeZone) : "";
-        const clock = event.due_at ? clockOf(event.due_at, timeZone) : null;
         const badge = typeof event.properties.badge === "string" ? event.properties.badge : undefined;
-        const time = clock ?? "";
         return {
           id: event.id,
           title: event.title,
-          subtitle: `${when}${time ? ` · ${time}` : ""}`,
+          subtitle: event.due_at ? shortWhen(event.due_at, timeZone) : "",
           glyph: "flag" as const,
           done: false,
           badge,
@@ -354,14 +354,11 @@ function assemble(
   const nextEvent = upcomingEvents.find((event) => !hasClock(event.due_at!) ? dueDateKey(event.due_at!, timeZone) > zone.dateKey : Date.parse(event.due_at!) >= now.getTime()) ?? upcomingEvents[0] ?? null;
   let next: TodayScreen["next"] = null;
   if (nextEvent) {
-    if ((surface === "widget" || surface === "lock") && nextEvent.due_at) {
+    if (nextEvent.due_at) {
       next = itemWhen(nextEvent, nextEvent.due_at, timeZone);
     } else {
       const short = typeof nextEvent.properties.short_title === "string" ? nextEvent.properties.short_title : nextEvent.title;
-      const when = nextEvent.due_at ? weekdayDate(nextEvent.due_at, timeZone) : "";
-      const clock = nextEvent.due_at ? clockOf(nextEvent.due_at, timeZone) : null;
-      const line = clock ? `${when} · ${clock}` : when;
-      next = { title: short, subtitle: line };
+      next = { title: short, subtitle: "" };
     }
   }
   // When Today has no family, calendar, or fixture next, the widget and lock still need the soonest household
@@ -371,7 +368,9 @@ function assemble(
     const hit = horizonHits(views.values(), now, timeZone, fixtureKinds, WIDGET_HORIZON_DAYS)[0];
     if (hit) next = itemWhen(hit.item, hit.due, timeZone);
   }
-  if (surface === "widget") {
+  // The phone's Today page and the home-screen widget both list what is coming in the next two weeks.
+  // Lock and StandBy stay a single Household next, with no Coming up list and no Personal rows.
+  if (surface === "widget" || surface === "phone") {
     const used = new Set(sections.flatMap((section) => section.items.map((item) => item.id)));
     // Today's due habits are already in Routines; keep Coming up for what is after today, plus today events
     // that did not land in another section.
@@ -381,7 +380,7 @@ function assemble(
       return true;
     });
     if (coming.length) {
-      sections.push({
+      const block = {
         id: "coming",
         label: "Coming up",
         ...(coming.length > TODAY_ROWS_MAX ? { trailing: `${TODAY_ROWS_MAX} of ${coming.length}` } : {}),
@@ -392,7 +391,10 @@ function assemble(
           glyph: hit.item.type === "task" || hit.item.type === "habit" ? ("checkbox" as const) : ("date" as const),
           done: false,
         })),
-      });
+      };
+      const at = sections.findIndex((section) => section.id === "routines" || section.id === "quiet");
+      if (at >= 0) sections.splice(at, 0, block);
+      else sections.push(block);
     }
   }
   const ids = sections.flatMap((section) => section.items.map((item) => item.id));
@@ -408,7 +410,7 @@ function assemble(
     in_deck: true,
     generated_at: now.toISOString(),
     timezone: timeZone,
-    date_label: `${zone.weekday.toUpperCase()} ${Number(zone.day)}/${zone.month}/${zone.year}`,
+    date_label: screenDateLabel(zone),
     clock_label: zone.hm,
     greeting,
     summary: summaryLine(due.length, family.length, quiet.length, surface, calendar.length, overdue.length, renewalList.length),
@@ -569,7 +571,7 @@ function frame(
     in_deck: fields.in_deck ?? false,
     generated_at: input.now.toISOString(),
     timezone: input.timeZone,
-    date_label: `${zone.weekday.toUpperCase()} ${Number(zone.day)}/${zone.month}/${zone.year}`,
+    date_label: screenDateLabel(zone),
     clock_label: zone.hm,
     greeting: fields.greeting,
     summary: fields.summary,

@@ -171,7 +171,7 @@ struct AgentsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if let due = proposal.payload?.entity?.dueAt {
-                labeled("Due") { Text(When.day(due)).font(Theme.text) }
+                labeled("Due") { Text(dueWords(due)).font(Theme.text) }
             }
             if proposal.summary == nil, let links = proposal.payload?.links, !links.isEmpty {
                 labeled("Links") {
@@ -200,13 +200,27 @@ struct AgentsView: View {
         .card(padding: 18)
     }
 
-    /// A stored value in words: a tier, a status, or a kind as a word, and a date as the app writes dates.
+    /// A stored value in words: a tier, a status, or a kind as a word, and a date with its time.
     private func words(_ text: String, for label: String) -> String {
         switch label.lowercased() {
         case "tier", "status", "kind", "area", "type": return Words.id(text)
-        case "due", "date", "starts", "ends": return When.day(text)
+        case "due", "date", "starts", "ends": return dueWords(text)
         default: return text
         }
+    }
+
+    /// "Today 13:00", or "Today 13:00 · Already started" when the time has passed.
+    private func dueWords(_ stored: String) -> String {
+        let when = When.dayAndTime(stored)
+        return alreadyStarted(stored) ? "\(when) · Already started" : when
+    }
+
+    private func alreadyStarted(_ stored: String) -> Bool {
+        guard let date = DateText.parse(stored) else { return false }
+        if stored.count == 10 {
+            return date < Calendar.current.startOfDay(for: Date())
+        }
+        return date < Date()
     }
 
     /// The label sits beside its value. At the largest text sizes it sits above, so that no word splits.

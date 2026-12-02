@@ -57,7 +57,30 @@ test("the home-screen widget lists later personal and household dates, and the l
     const coming = body.sections.find((section) => section.id === "coming");
     expect(coming?.items.some((item) => item.title === "Example household outing" && item.subtitle === "FRI 04/12 12:00")).toBe(true);
     expect(coming?.items.some((item) => item.title === "Example NexGard" && item.subtitle === "TUE 01/12")).toBe(true);
+    expect((widget.json as { date_label: string }).date_label).toBe("MON 30/11");
     expect(JSON.stringify(widget.json)).not.toContain("Example private dinner");
+
+    const phone = await call(app, "/api/v1/screens/today", { key: app.secrets!.owner, surface: "phone" });
+    expect(phone.status).toBe(200);
+    const phoneBody = phone.json as {
+      ceiling: string;
+      date_label: string;
+      next: { title: string; subtitle: string } | null;
+      sections: Array<{ id: string; items: Array<{ title: string; subtitle: string }> }>;
+    };
+    expect(phoneBody.ceiling).toBe("private");
+    expect(phoneBody.date_label).toBe("MON 30/11");
+    expect(phoneBody.next?.title).toBe("Example personal fixture");
+    expect(phoneBody.next?.subtitle).toBe("TUE 01/12 08:30");
+    const phoneComing = phoneBody.sections.find((section) => section.id === "coming");
+    const phoneIds = phoneBody.sections.map((section) => section.id);
+    expect(phoneIds.indexOf("coming")).toBeGreaterThanOrEqual(0);
+    if (phoneIds.includes("routines")) {
+      expect(phoneIds.indexOf("coming")).toBeLessThan(phoneIds.indexOf("routines"));
+    }
+    expect(phoneComing?.items.some((item) => item.title === "Example household outing" && item.subtitle === "FRI 04/12 12:00")).toBe(true);
+    // The phone can see Private; the widget cannot, and Lock stays at Household.
+    expect(phoneComing?.items.some((item) => item.title === "Example private dinner")).toBe(true);
 
     const lock = await call(app, "/api/v1/screens/lock", { key: app.secrets!.owner, surface: "lock" });
     expect(lock.status).toBe(200);
