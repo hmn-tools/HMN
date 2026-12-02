@@ -16,6 +16,10 @@ export function startWorkerLoop(hmn: Hmn): () => void {
       .catch(() => {
         console.error("hmn calendar mirror failed");
       })
+      .then(() => hmn.mirrorReminders())
+      .catch(() => {
+        console.error("hmn reminders mirror failed");
+      })
       .then(() => {
         hmn.backupIfDue();
       })

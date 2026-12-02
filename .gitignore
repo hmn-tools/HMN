@@ -13,3 +13,10 @@ mac/build/
 *.xcuserstate
 xcuserdata/
 .cursor/
+
+# Built on the mini. The Swift source is what we keep.
+server/bin/hmn-reminders
+!server/bin/hmn-reminders.swift
+!server/bin/hmn-reminders-Info.plist
+!server/bin/hmn-reminders.entitlements
+server/bin/HMNReminders.app/

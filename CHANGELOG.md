@@ -4,6 +4,8 @@
 
 Update the server and the iPhone app together.
 
+- Shared family lists in Apple Reminders are mirrored into HMN as Household lists, so the evening fridge List pane can show them. Reminders is the source of truth: the mini re-reads the lists about every five minutes, and a tick in HMN writes back to Reminders. Adding, renaming, or removing a mirrored item is done in Reminders. Only lists EventKit marks as shared are mirrored automatically. A personal list stays off the fridge. If Reminders access has not been granted on the mini, nothing is written.
+
 ### Before you update
 
 - The home-screen widget already reads Personal. It was often blank because it only listed tasks due today, and that list was empty. It now also shows today's routines and what is coming in the next two weeks, with short day-first dates such as TUE 01/12. Lock Screen and StandBy stay at Household; when tonight is quiet they can still name the next household date.

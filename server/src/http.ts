@@ -373,6 +373,12 @@ async function route(hmn: Hmn, req: Request, ip: string | null, fingerprint: str
     assertScope(access, "write");
     return json({ results: await hmn.mirrorCalendars(true) });
   }
+  if (req.method === "GET" && pathname === "/api/v1/reminders") return json(hmn.reminders(access));
+  if (req.method === "POST" && pathname === "/api/v1/reminders") return json(hmn.remindersSelect(access, await readJson(req)));
+  if (req.method === "POST" && pathname === "/api/v1/reminders/sync") {
+    assertScope(access, "write");
+    return json(await hmn.mirrorReminders(true));
+  }
   const calendar = pathname.match(/^\/api\/v1\/calendars\/([^/]+)$/);
   if (req.method === "POST" && calendar) return json(hmn.calendarSave(access, decodeURIComponent(calendar[1]!), await readJson(req)));
   if (req.method === "GET" && pathname === "/api/v1/policy") return json(hmn.policyList(access));

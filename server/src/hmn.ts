@@ -32,6 +32,8 @@ import {
   type ProposalView,
 } from "./policy";
 import { calendarUrlAllowed, fetchIcs, isCalendar, startOfDay } from "./plugins/calendar";
+import { reminderDrafts, shouldMirrorList, type ReminderList } from "./plugins/reminders";
+import { canReadReminders, readReminders, remindersAuth, writeReminderCompleted } from "./reminders-helper";
 import { exchangeGoogleCode, googleAuthURL, GOOGLE_SCOPE, listGoogleEvents, refreshGoogleAccess } from "./plugins/google";
 import { runPlugin } from "./plugins/sandbox";
 import { clampTier, mentionsTitle, parseCapture, slug, suggestRoute, titleFromBody, type InboxSuggestion } from "./inbox";
@@ -145,6 +147,9 @@ export class Hmn {
   private searchStamp: string | null = null;
   /** The last read of each calendar. It is kept in memory, so a restart reads each calendar again. */
   private calendarSync = new Map<string, { at: string; ok: boolean; changes: number; error: string | null }>();
+  private remindersSync: { at: string; ok: boolean; changes: number; error: string | null; auth?: string } | null = null;
+  /** A tick writes back to Reminders when this is true. Tests turn it off so EventKit is not required. */
+  remindersWriteBack = true;
 
   constructor(
     readonly store: Store,
@@ -583,6 +588,10 @@ export class Hmn {
     if (this.isMirrored(existing) && Object.keys(patch).some((key) => key !== "tier")) {
       throw new ApiError(409, "mirrored", "This event comes from a calendar. Change it in the calendar.");
     }
+    if (this.isReminderMirrored(existing)) {
+      if (!this.isReminderTick(existing, patch)) throw new ApiError(409, "mirrored", "This list comes from Reminders. Change it in Reminders.");
+      this.writeReminderTick(existing, String(patch.status));
+    }
     // `properties_patch` changes some keys and keeps the rest, so a client that shows a few fields never drops the
     // others. A key set to null is removed.
     if (patch.properties_patch !== undefined) {
@@ -604,6 +613,7 @@ export class Hmn {
     assertScope(access, "write");
     const existing = this.mustRaw(type, id);
     if (this.isMirrored(existing)) throw new ApiError(409, "mirrored", "This event comes from a calendar. Remove it in the calendar.");
+    if (this.isReminderMirrored(existing)) throw new ApiError(409, "mirrored", "This list comes from Reminders. Remove it in Reminders.");
     this.tombstoneEntity(access, existing);
     this.store.persist();
   }
@@ -741,6 +751,10 @@ export class Hmn {
     if (!title) throw new ApiError(422, "title", "A title is required.");
     const parent = this.visible(access).find((view) => view.id === parentId);
     if (!parent || !isItemParent(parent)) throw new ApiError(404, "not_found", "Not found.");
+    const parentRow = this.raw(parent.id);
+    if (parentRow && this.isReminderMirrored(parentRow)) {
+      throw new ApiError(409, "mirrored", "This list comes from Reminders. Add the item in Reminders.");
+    }
     const id = randomId("task");
     this.writeEntity(access, id, "task", { title, status: "open", kind: "item", area_id: parent.area_id, tier: parent.tier }, null);
     this.store.db
@@ -1124,6 +1138,19 @@ export class Hmn {
     if (target && source !== "plugin:calendar" && this.isMirrored(target)) {
       throw new ApiError(409, "mirrored", "This event comes from a calendar. Change it in the calendar.");
     }
+    if (target && this.isReminderMirrored(target) && !(op === "update" && this.isReminderTick(target, asObject(payload.patch)))) {
+      throw new ApiError(409, "mirrored", "This list comes from Reminders. Change it in Reminders.");
+    }
+    if (op === "create") {
+      const parents = (Array.isArray(payload.links) ? payload.links : [])
+        .map(asObject)
+        .filter((link) => link.rel === "part_of" && typeof link.to_id === "string")
+        .map((link) => this.raw(String(link.to_id)))
+        .filter((row): row is EntityRow => Boolean(row && !row.deleted_at));
+      if (parents.some((row) => this.isReminderMirrored(row))) {
+        throw new ApiError(409, "mirrored", "This list comes from Reminders. Add the item in Reminders.");
+      }
+    }
     // A member's write follows the rules of the member's role. The owner's rules are for agents, workers, and plugins.
     let mode = isMemberSource(source) ? this.memberMode(access, op, payload, target) : modeFor(this.policyRules(), cls);
     // One calendar can be set to review. It then waits, also when the class is auto.
@@ -1360,6 +1387,10 @@ export class Hmn {
           }
         }
         applied.prev_version_id = this.headVersionId(target);
+        if (this.isReminderMirrored(existing)) {
+          if (!this.isReminderTick(existing, asObject(payload.patch))) throw new ApiError(409, "mirrored", "This list comes from Reminders. Change it in Reminders.");
+          this.writeReminderTick(existing, String(asObject(payload.patch).status));
+        }
         this.writeEntity(access, target, existing.type, asObject(payload.patch), existing, origin, row.agent_name);
         entityId = target;
         applied.entity_id = target;
@@ -1369,6 +1400,7 @@ export class Hmn {
         if (this.fromLimitedKey(row) && this.mustLive(target).type === "area") {
           throw new ApiError(422, "area", "A proposal from a key cannot remove an area.");
         }
+        if (this.isReminderMirrored(this.mustLive(target))) throw new ApiError(409, "mirrored", "This list comes from Reminders. Remove it in Reminders.");
         // The version before the removal, so that the owner can undo it.
         applied.prev_version_id = this.headVersionId(target);
         this.tombstoneEntity(access, this.mustLive(target));
@@ -3062,6 +3094,30 @@ export class Hmn {
     return Boolean(source && !source.deleted_at && source.type === "source" && source.kind === "calendar");
   }
 
+  /** True for a list or a list item that Apple Reminders mirrors. Reminders owns the text; a tick can write back. */
+  private isReminderMirrored(row: EntityRow): boolean {
+    if ((row.type !== "project" && row.type !== "task") || !row.source_id || !row.external_id || row.content_sealed) return false;
+    const properties = row.properties ? asObject(JSON.parse(row.properties)) : {};
+    if (properties.mirror !== true || properties.plugin !== "reminders") return false;
+    const source = this.raw(row.source_id);
+    return Boolean(source && !source.deleted_at && source.type === "source" && source.kind === "reminders");
+  }
+
+  /** A tick is the only edit a mirrored Reminders item accepts. The text is changed in Reminders. */
+  private isReminderTick(row: EntityRow, patch: Record<string, unknown>): boolean {
+    const keys = Object.keys(patch).filter((key) => key !== "properties" && key !== "properties_patch");
+    return row.type === "task" && keys.length === 1 && keys[0] === "status" && (patch.status === "done" || patch.status === "open");
+  }
+
+  private writeReminderTick(row: EntityRow, status: string) {
+    if (!this.remindersWriteBack) return;
+    try {
+      writeReminderCompleted(row.external_id!, status === "done");
+    } catch {
+      throw new ApiError(502, "reminders", "The reminder could not be updated. Try again, or tick it in Reminders.");
+    }
+  }
+
   calendars(access: Access) {
     assertScope(access, "write");
     const rows = this.store.db.query("SELECT id FROM entities WHERE deleted_at IS NULL AND type = 'source' AND kind = 'calendar' ORDER BY created_at ASC").all() as Array<{ id: string }>;
@@ -3162,7 +3218,165 @@ export class Hmn {
     return results;
   }
 
-  /** The mirror writes as this principal. It can write up to Private, and it cannot open the vault. */
+  /**
+   * Read Apple Reminders and write shared family lists onto the graph as Household lists.
+   * Reminders is the source of truth. A failed or unauthorised read changes nothing.
+   * The worker already runs once a minute; this method itself waits the interval.
+   */
+  async mirrorReminders(force = false): Promise<{ at: string; ok: boolean; changes: number; error: string | null; auth?: string }> {
+    const now = this.now();
+    const last = this.remindersSync;
+    if (!force && last && now.getTime() - Date.parse(last.at) < REMINDERS_INTERVAL_MINUTES * 60_000) return last;
+    const snapshot = readReminders();
+    if (!canReadReminders(snapshot.auth)) {
+      const error =
+        snapshot.auth === "notDetermined"
+          ? "Reminders access has not been granted on the mini."
+          : snapshot.auth === "denied" || snapshot.auth === "restricted"
+            ? "Reminders access was refused on the mini."
+            : "Apple Reminders could not be read.";
+      this.remindersSync = { at: now.toISOString(), ok: false, changes: 0, error, auth: snapshot.auth };
+      return this.remindersSync;
+    }
+    try {
+      const changes = this.applyReminderSnapshot(snapshot.lists);
+      this.remindersSync = { at: now.toISOString(), ok: true, changes, error: null, auth: snapshot.auth };
+      return this.remindersSync;
+    } catch {
+      this.remindersSync = { at: now.toISOString(), ok: false, changes: 0, error: "Apple Reminders could not be mirrored.", auth: snapshot.auth };
+      return this.remindersSync;
+    }
+  }
+
+  /** The rows a reminder list or item becomes. Tests call this with a fixture so EventKit is not required. */
+  applyReminderSnapshot(lists: ReminderList[], selected?: Iterable<string> | null): number {
+    const sourceId = this.ensureRemindersSource();
+    const source = this.raw(sourceId);
+    const properties = source ? asObject(this.plain(source).properties) : {};
+    const named = selected !== undefined ? selected : Array.isArray(properties.selected) ? (properties.selected as string[]) : null;
+    const existing = this.store.db
+      .query(
+        `SELECT e.id, e.type, e.kind, e.title, e.status, e.external_id, e.source_id, e.due_at, p.external_id AS parent_external_id
+         FROM entities e
+         LEFT JOIN links l ON l.from_id = e.id AND l.rel = 'part_of' AND l.deleted_at IS NULL
+         LEFT JOIN entities p ON p.id = l.to_id
+         WHERE e.deleted_at IS NULL AND e.source_id = ? AND e.external_id IS NOT NULL`,
+      )
+      .all(sourceId) as Array<{
+        id: string;
+        type: string;
+        kind: string | null;
+        title: string;
+        status: string | null;
+        external_id: string | null;
+        source_id: string | null;
+        due_at: string | null;
+        parent_external_id: string | null;
+      }>;
+    const drafts = reminderDrafts(lists, existing, { sourceId, selected: named, tier: "household" });
+    const access = this.remindersAccess();
+    const ids = new Map<string, string>();
+    for (const row of existing) if (row.external_id) ids.set(row.external_id, row.id);
+    let changes = 0;
+    for (const draft of drafts) {
+      if (draft.op === "create") {
+        const id = randomId(String(draft.entity.type));
+        this.writeEntity(access, id, draft.entity.type as "project" | "task", draft.entity, null, "plugin", "reminders");
+        ids.set(draft.external_id, id);
+        for (const link of draft.links ?? []) {
+          const toId = link.to_id ?? (link.to_external_id ? ids.get(link.to_external_id) : undefined);
+          if (!toId) continue;
+          const to = this.mustLive(toId);
+          this.store.db
+            .query(
+              `INSERT INTO links (id, from_type, from_id, to_type, to_id, rel, origin, origin_ref, tier, created_at, deleted_at)
+               VALUES (?, ?, ?, ?, ?, ?, 'plugin', 'reminders', NULL, ?, NULL)`,
+            )
+            .run(randomId("link"), String(draft.entity.type), id, to.type, to.id, link.rel, this.now().toISOString());
+        }
+        changes += 1;
+      } else if (draft.id) {
+        const row = this.mustLive(draft.id);
+        this.writeEntity(access, draft.id, row.type, draft.patch ?? {}, row, "plugin", "reminders");
+        changes += 1;
+      }
+    }
+    if (changes) this.store.persist();
+    return changes;
+  }
+
+  reminders(access: Access) {
+    assertScope(access, "read");
+    const sourceId = this.remindersSourceId();
+    const properties = sourceId ? asObject(this.plain(this.raw(sourceId)!).properties) : {};
+    const selected = Array.isArray(properties.selected) ? (properties.selected as string[]).filter((id) => typeof id === "string") : [];
+    const auth = this.remindersSync?.auth ?? remindersAuth();
+    const snapshot = canReadReminders(auth) ? readReminders() : { auth, lists: [] as ReminderList[] };
+    const lists = snapshot.lists.map((list) => ({
+      id: list.id,
+      title: list.title,
+      shared: list.shared === true,
+      sharees: list.sharees ?? 0,
+      open: list.open ?? list.items.filter((item) => !item.completed).length,
+      done: list.done ?? list.items.filter((item) => item.completed).length,
+      mirrored: shouldMirrorList(list, selected.length ? selected : null),
+    }));
+    return {
+      auth: snapshot.auth,
+      interval_minutes: REMINDERS_INTERVAL_MINUTES,
+      source_id: sourceId,
+      selected,
+      last_sync: this.remindersSync,
+      lists,
+    };
+  }
+
+  remindersSelect(access: Access, body: Record<string, unknown>) {
+    assertScope(access, "write");
+    if (!Array.isArray(body.selected) || body.selected.some((id) => typeof id !== "string")) {
+      throw new ApiError(422, "bad_selected", "selected is a list of Reminders list ids.");
+    }
+    const sourceId = this.ensureRemindersSource();
+    const existing = this.raw(sourceId)!;
+    const properties = { ...asObject(this.plain(existing).properties), selected: body.selected as string[] };
+    this.writeEntity(access, sourceId, "source", { properties }, existing);
+    this.store.persist();
+    return this.reminders(access);
+  }
+
+  private remindersSourceId(): string | null {
+    const row = this.store.db
+      .query("SELECT id FROM entities WHERE deleted_at IS NULL AND type = 'source' AND kind = 'reminders' ORDER BY created_at LIMIT 1")
+      .get() as { id: string } | null;
+    return row?.id ?? null;
+  }
+
+  private ensureRemindersSource(): string {
+    const existing = this.remindersSourceId();
+    if (existing) return existing;
+    const id = randomId("source");
+    this.writeEntity(this.remindersAccess(), id, "source", { title: "Apple Reminders", kind: "reminders", tier: "household", properties: { plugin: "reminders" } }, null, "plugin", "reminders");
+    this.store.persist();
+    return id;
+  }
+
+  private remindersAccess(): Access {
+    const principal: Principal = {
+      id: "plugin:reminders",
+      name: "Reminders",
+      kind: "key",
+      scope: "write",
+      maxTier: "household",
+      vault: false,
+      denyAreas: [],
+      allowAreas: null,
+      allowTypes: null,
+      forcedCeiling: "household",
+    };
+    return { principal, surface: "api", grant: false, ceiling: "household" };
+  }
+
+  /** The calendar mirror writes as this principal. It can write up to Private, and it cannot open the vault. */
   private mirrorAccess(): Access {
     const principal: Principal = {
       id: "plugin:calendar",
@@ -5069,6 +5283,7 @@ export function parseBackupBody(body: Buffer): { sealedKey: Buffer; sqlite: Buff
 type CalendarSettings = { id: string; title: string; areaId: string | null; tier: Tier | null; approval: "auto" | "review"; freeBusy: boolean; url: string | null };
 
 const CALENDAR_INTERVAL_MINUTES = 15;
+const REMINDERS_INTERVAL_MINUTES = 5;
 /** A Private grant for an agent key ends after at most this many days. The owner renews it. */
 /** The tier of the items of a new area, when the caller gives none. */
 const AREA_TIER_BY_ROLE: Record<string, Tier> = { health: "sealed", money: "sealed", family: "private" };

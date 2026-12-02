@@ -28,7 +28,7 @@ export const KIND_TYPES = Object.keys(ROLES).concat(["place", "asset"]);
 
 /** Kinds that the code itself writes. They are not the owner's words, so they stay in code. */
 export const FIXED_KINDS: Record<string, string[]> = {
-  source: ["manual", "notion", "calendar", "health", "sport", "agent"],
+  source: ["manual", "notion", "calendar", "reminders", "health", "sport", "agent"],
   // An `item` is a line of a list, or a step of a task. The screens leave it out. docs/ONTOLOGY.md, section 2.4.
   task: ["task", "item"],
 };
