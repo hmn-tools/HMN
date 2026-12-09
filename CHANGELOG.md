@@ -4,6 +4,13 @@
 
 Update the server and the iPhone app together.
 
+- Capture keeps photo and receipt bytes from the share sheet and Capture (capped). Inbox lists names only; filing a note keeps the bytes.
+- Travel as an arrival path: email/webhook booking text, or `#trip` / `#travel`, suggests a Household trip for the fridge and Lock, without confirmation codes in the title. Today has a Travel section.
+- Desk on the Mac menu: capture to the inbox, and a Review waiting count without titles.
+- Family phones from the Mac menu: member pairing code and QR for Partner or Child.
+- Calendars screen reminds that Personal calendars stay off Lock, StandBy, and the fridge.
+- Goals year cycle: in December the Goals worker proposes writing the year note when it is missing. See [docs/GOALS.md](docs/GOALS.md).
+
 - Shared family lists in Apple Reminders are mirrored into HMN as Household lists, so the evening fridge List pane can show them. Reminders is the source of truth: the mini re-reads the lists about every five minutes, and a tick in HMN writes back to Reminders. Adding, renaming, or removing a mirrored item is done in Reminders. Only lists EventKit marks as shared are mirrored automatically. A personal list stays off the fridge. If Reminders access has not been granted on the mini, nothing is written.
 
 ### Before you update

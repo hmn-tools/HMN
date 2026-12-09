@@ -17,6 +17,8 @@ Decided on 2026-11-18. The full text is [STRATEGY.md](STRATEGY.md).
 - The first release is the server on a Mac, and then the iPhone app.
 - The licence is Apache-2.0.
 
+Goals and the year cycle inside HMN (not Notion) are in [GOALS.md](GOALS.md).
+
 Slices 1 to 10 built the first version. Slices 11 to 20 follow this direction. Slices 12 to 16 come first because the owner cannot use HMN with real data until they are done.
 
 ## Slice 0 — Product plan

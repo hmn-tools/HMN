@@ -42,3 +42,22 @@ export function goalDrafts(hmn: Hmn, access: Access, graph: Visible[]): GoalDraf
   }
   return drafts;
 }
+
+/** In December, if this year's review note is missing, propose writing it. */
+export function yearNoteDraft(graph: Visible[], now: Date, timeZone: string): GoalDraft | null {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  if (!year || month !== "12") return null;
+  const y = Number(year);
+  const has = graph.some((item) => item.type === "note" && item.properties.year_review === y && item.status !== "archived");
+  if (has) return null;
+  return {
+    sourceId: `year-note-${year}`,
+    title: `Write the ${year} year note`,
+    reason: "December: the yearly review note is still empty.",
+    summary: "Year",
+    area_id: null,
+    goalId: "",
+  };
+}

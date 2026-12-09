@@ -8,7 +8,7 @@ import { getWorker, isDue, listWorkers, markRan, recordRun, sendTierOf, warningF
 import { corpusFrom, modelBrief, modelSelection } from "./guard";
 import { clientFor, fallbackClient, type LlmClient } from "./llm";
 import { watchLines } from "./fixtures";
-import { goalDrafts } from "./goals";
+import { goalDrafts, yearNoteDraft } from "./goals";
 import { writeJournal, type JournalItem } from "../journal";
 import { peopleDrafts } from "./people";
 import { zoned } from "../time";
@@ -101,7 +101,9 @@ export async function runWorker(hmn: Hmn, id: string, options: { llm?: LlmClient
       focus = made.focus;
       drafts = made.drafts;
     } else if (config.kind === "goals") {
-      drafts = goalToDrafts(goalDrafts(hmn, access, graph));
+      const made = goalDrafts(hmn, access, graph);
+      const year = yearNoteDraft(graph, hmnNowDate(hmn), hmnZone(hmn));
+      drafts = goalToDrafts(year ? [...made, year] : made);
     } else if (config.kind === "triage") {
       drafts = deterministicTriage(graph);
     }
@@ -263,7 +265,9 @@ async function composeFixtures(graph: Visible[], now: Date, timeZone: string, cl
 }
 
 async function composeGoals(hmn: Hmn, access: ReturnType<typeof workerAccess>, graph: Visible[], client: LlmClient): Promise<{ drafts: Draft[]; llm: "fallback" | "local" | "cloud" }> {
-  const base = goalToDrafts(goalDrafts(hmn, access, graph));
+  const made = goalDrafts(hmn, access, graph);
+  const year = yearNoteDraft(graph, hmnNowDate(hmn), hmnZone(hmn));
+  const base = goalToDrafts(year ? [...made, year] : made);
   return selectById(client, base, "Return JSON {\"proposals\":[{\"op\":\"create\",\"source_id\":string}]}. source_id must be a goal id from the data.", {
     goals: base.map((draft) => ({ id: draft.sourceId, title: draft.title })),
   });
@@ -331,7 +335,7 @@ function goalToDrafts(items: ReturnType<typeof goalDrafts>): Draft[] {
     sourceId: item.sourceId,
     title: item.title,
     entity: { type: "task", title: item.title, status: "inbox", kind: "task", area_id: item.area_id },
-    links: [{ rel: "about", to_type: "goal", to_id: item.goalId }],
+    links: item.goalId ? [{ rel: "about", to_type: "goal", to_id: item.goalId }] : [],
     reason: item.reason,
     summary: item.summary,
     // A goal can need a next step again after the first one is done. A declined step stays declined.
