@@ -31,6 +31,10 @@ struct CalendarsView: View {
                         .buttonStyle(PillButtonStyle(kind: .secondary))
                         .disabled(working)
                 }
+                Text("Family stays Household for the fridge and Lock. Work, personal, and rowing calendars should be Personal so they stay off Lock, StandBy, and the fridge.")
+                    .font(Theme.small)
+                    .foregroundStyle(Theme.stone)
+                    .padding(.top, 4)
                 SmallLabel(text: "Add a calendar").padding(.top, 10)
                 VStack(alignment: .leading, spacing: 12) {
                     TextField(hint: "Name", text: $title).textFieldStyle(FieldStyle()).autocorrectionDisabled()

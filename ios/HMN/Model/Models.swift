@@ -942,6 +942,13 @@ struct InboxSuggestion: Codable {
     var entityId: String?
 }
 
+struct InboxAttachment: Codable, Equatable {
+    var kind: String?
+    var name: String?
+    var contentType: String?
+    var hasData: Bool?
+}
+
 struct InboxItem: Codable, Identifiable {
     var id: String
     var body: String?
@@ -950,6 +957,7 @@ struct InboxItem: Codable, Identifiable {
     var source: String?
     var status: String?
     var suggestion: InboxSuggestion?
+    var attachments: [InboxAttachment]?
     var deleted: Bool?
 }
 

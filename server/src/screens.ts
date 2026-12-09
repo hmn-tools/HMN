@@ -222,6 +222,11 @@ function assemble(
   const fixtures = [...views.values()]
     .filter((entity) => entity.type === "event" && isKind(entity, roles.fixtureEvent) && !eventOver(entity, now, timeZone, true))
     .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
+  // Trips from a booking mail or #trip: Household dates that should surface on phones and the fridge.
+  const trips = [...views.values()]
+    .filter((entity) => entity.type === "event" && entity.kind === "trip" && entity.due_at && !eventOver(entity, now, timeZone))
+    .filter((entity) => eventWithin(entity.due_at!, now, timeZone, 14))
+    .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
   // Today is about today. Its section shows a fixture that starts in the next TODAY_FIXTURE_HOURS (tonight, or early
   // tomorrow in another time zone), at most TODAY_FIXTURES. The Upcoming screen has the rest of the week.
   const watchToday = fixtures.filter((entity) => Date.parse(entity.due_at!) - now.getTime() <= TODAY_FIXTURE_HOURS * 3_600_000);
@@ -256,6 +261,19 @@ function assemble(
   const renewalList = renewalsIn(input, RENEWAL_PAST_DAYS, RENEWAL_AHEAD_DAYS);
   const renewals = renewalSection(renewalList, TODAY_ROWS_MAX);
   if (renewals) sections.push(renewals);
+  if (trips.length) {
+    sections.push({
+      id: "travel",
+      label: "Travel",
+      items: trips.slice(0, TODAY_ROWS_MAX).map((event) => ({
+        id: event.id,
+        title: event.title,
+        subtitle: event.due_at ? shortWhen(event.due_at, timeZone) : "",
+        glyph: "date" as const,
+        done: false,
+      })),
+    });
+  }
   if (family.length) {
     sections.push({
       id: "family",
@@ -350,7 +368,7 @@ function assemble(
   const hello = greetingWord(zone.hour);
   const greeting = self ? `${hello}, ${self.title}.` : `${hello}.`;
   // The next event: the first one that has not started, else one that is on now.
-  const upcomingEvents = [...family, ...calendar, ...fixtures].sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
+  const upcomingEvents = [...family, ...calendar, ...trips, ...fixtures].sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
   const nextEvent = upcomingEvents.find((event) => !hasClock(event.due_at!) ? dueDateKey(event.due_at!, timeZone) > zone.dateKey : Date.parse(event.due_at!) >= now.getTime()) ?? upcomingEvents[0] ?? null;
   let next: TodayScreen["next"] = null;
   if (nextEvent) {
@@ -376,6 +394,8 @@ function assemble(
     // that did not land in another section.
     const coming = horizonHits(views.values(), now, timeZone, fixtureKinds, WIDGET_HORIZON_DAYS).filter((hit) => {
       if (used.has(hit.item.id)) return false;
+      // Fixtures have To watch / Upcoming. Coming up is dates and tasks, not the race list.
+      if (hit.item.type === "event" && fixtureKinds.has(hit.item.kind ?? "")) return false;
       if (hit.item.type === "habit") return (hit.due.length === 10 ? hit.due : dueDateKey(hit.due, timeZone)) > zone.dateKey;
       return true;
     });

@@ -36,7 +36,7 @@ import { reminderDrafts, shouldMirrorList, type ReminderList } from "./plugins/r
 import { canReadReminders, readReminders, remindersAuth, writeReminderCompleted } from "./reminders-helper";
 import { exchangeGoogleCode, googleAuthURL, GOOGLE_SCOPE, listGoogleEvents, refreshGoogleAccess } from "./plugins/google";
 import { runPlugin } from "./plugins/sandbox";
-import { clampTier, mentionsTitle, parseCapture, slug, suggestRoute, titleFromBody, type InboxSuggestion } from "./inbox";
+import { clampTier, mentionsTitle, parseCapture, slug, suggestRoute, titleFromBody, travelSafeTitle, type InboxSuggestion } from "./inbox";
 import { versionHash, type VersionRow } from "./history";
 import { DEMO_KINDS, KIND_TYPES, Kinds, MEMBER_ROLES, PARTNER_ROLE, ROLES, ensureKindTables, roleSets, seedKinds, titleOf } from "./kinds";
 import { ANY, APPROVAL_MODES, autoBlocked, DEFAULT_RULES, ensureApprovalTables, isMemberSource, modeFor, POLICY_OPS, sourceCanAuto, sourceOf, type ApprovalMode, type PolicyRule, type ProposalClass } from "./approval";
@@ -2634,7 +2634,7 @@ export class Hmn {
       assertCanSeeTier(access, targetTier);
       const noteId = randomId("note");
       const tier = stricterTier(open.tier, targetTier);
-      this.writeEntity(access, noteId, "note", { title: titleFromBody(open.body), body: open.body, status: "open", kind: "capture", tier, properties: { from_inbox: id } }, null, "owner", `inbox:${id}`);
+      this.writeEntity(access, noteId, "note", { title: titleFromBody(open.body), body: open.body, status: "open", kind: "capture", tier, properties: { from_inbox: id, ...(Array.isArray(open.attachments) && open.attachments.length ? { attachments: open.attachments } : {}) } }, null, "owner", `inbox:${id}`);
       this.store.db
         .query(
           `INSERT INTO links (id, from_type, from_id, to_type, to_id, rel, origin, origin_ref, tier, created_at, deleted_at)
@@ -2647,10 +2647,13 @@ export class Hmn {
     } else if (action === "accept") {
       // The owner can say what it becomes in one tap: a task, a note, or a person. With no choice, the tags decide.
       const chosen = typeof input.route === "string" ? input.route : null;
-      if (chosen !== null && !["task", "note", "person"].includes(chosen)) throw new ApiError(422, "bad_route", "It becomes a task, a note, or a person.");
-      const suggestion: InboxSuggestion | null = chosen ? { route: chosen as InboxSuggestion["route"], label: chosen } : this.suggestionFor(open.tags, access, open.body);
+      if (chosen !== null && !["task", "note", "person", "trip"].includes(chosen)) throw new ApiError(422, "bad_route", "It becomes a task, a note, a person, or a trip.");
+      const suggestion: InboxSuggestion | null = chosen
+        ? { route: chosen as InboxSuggestion["route"], label: chosen }
+        : this.suggestionFor(open.tags, access, open.body, row.source);
+
       if (!suggestion) throw new ApiError(422, "no_route", "Choose what it becomes: a task, a note, or a person.");
-      const created = this.materialiseInbox(access, open, suggestion);
+      const created = this.materialiseInbox(access, { ...open, id }, suggestion);
       this.store.db
         .query("UPDATE inbox_items SET status = 'processed', result_type = ?, result_id = ?, updated_at = ? WHERE id = ?")
         .run(created.type, created.id, now, id);
@@ -3936,6 +3939,18 @@ export class Hmn {
     });
   }
 
+  /** List views keep the names, not the bytes. The bytes stay in the inbox row until it is filed. */
+  private publicAttachments(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    return value.map((item) => {
+      const row = asObject(item);
+      const kind = typeof row.kind === "string" ? row.kind : "file";
+      const name = typeof row.name === "string" ? row.name : kind;
+      const contentType = typeof row.content_type === "string" ? row.content_type : "application/octet-stream";
+      return { kind, name, content_type: contentType, has_data: typeof row.data_base64 === "string" && row.data_base64.length > 0 };
+    });
+  }
+
   private packInbox(body: string, tags: string[], attachments: unknown, url: string | null, tier: Tier) {
     if (tier !== "sealed") {
       return { body, tags: JSON.stringify(tags), attachments: JSON.stringify(attachments), url, content_sealed: 0 };
@@ -3980,12 +3995,12 @@ export class Hmn {
     return { ...row, body, attachments, tags, url, tier: row.tier as Tier };
   }
 
-  private suggestionFor(tags: string[], access: Access, body = ""): InboxSuggestion | null {
+  private suggestionFor(tags: string[], access: Access, body = "", source = ""): InboxSuggestion | null {
     const visible = this.visible(access);
     const areas = visible.filter((entity) => entity.type === "area").map((entity) => ({ id: entity.id, title: entity.title, kind: entity.kind }));
     const projects = visible.filter((entity) => entity.type === "project").map((entity) => ({ id: entity.id, title: entity.title }));
     const people = visible.filter((entity) => entity.type === "person").map((entity) => ({ id: entity.id, title: entity.title }));
-    return suggestRoute(tags, areas, projects, people, body);
+    return suggestRoute(tags, areas, projects, people, body, source);
   }
 
   private projectInboxRow(row: InboxRow, access: Access): InboxView | null {
@@ -4003,8 +4018,8 @@ export class Hmn {
       tier,
       source: row.source,
       status: row.status,
-      attachments: open.attachments,
-      suggestion: row.status === "new" ? this.suggestionFor(open.tags, access, open.body) : null,
+      attachments: this.publicAttachments(open.attachments),
+      suggestion: row.status === "new" ? this.suggestionFor(open.tags, access, open.body, row.source) : null,
       result_type: row.result_type,
       result_id: row.result_id,
       origin: row.origin,
@@ -4013,9 +4028,15 @@ export class Hmn {
     };
   }
 
-  private materialiseInbox(access: Access, item: { id: string; body: string; tier: Tier; tags: string[] }, suggestion: InboxSuggestion) {
+  private materialiseInbox(
+    access: Access,
+    item: { id: string; body: string; tier: Tier; tags: string[]; attachments?: unknown },
+    suggestion: InboxSuggestion,
+  ) {
     const title = titleFromBody(item.body);
     const originRef = `inbox:${item.id}`;
+    const attachmentProps =
+      Array.isArray(item.attachments) && item.attachments.length ? { attachments: item.attachments } : {};
     if (suggestion.route === "person") {
       const id = randomId("person");
       this.writeEntity(access, id, "person", { title, kind: "other", tier: item.tier }, null, "owner", originRef);
@@ -4023,13 +4044,57 @@ export class Hmn {
     }
     if (suggestion.route === "note") {
       const id = randomId("note");
-      this.writeEntity(access, id, "note", { title, body: item.body, status: "open", kind: "note", tier: item.tier }, null, "owner", originRef);
+      this.writeEntity(
+        access,
+        id,
+        "note",
+        { title, body: item.body, status: "open", kind: "note", tier: item.tier, properties: { ...attachmentProps } },
+        null,
+        "owner",
+        originRef,
+      );
       return { type: "note", id };
     }
     if (suggestion.route === "reading") {
       const id = randomId("note");
-      this.writeEntity(access, id, "note", { title, body: item.body, status: "open", kind: "reading", tier: item.tier, properties: { reading: true } }, null, "owner", originRef);
+      this.writeEntity(
+        access,
+        id,
+        "note",
+        { title, body: item.body, status: "open", kind: "reading", tier: item.tier, properties: { reading: true, ...attachmentProps } },
+        null,
+        "owner",
+        originRef,
+      );
       return { type: "note", id };
+    }
+    if (suggestion.route === "trip") {
+      // A booking becomes a Household trip so the fridge can name the day. The body keeps the mail; the title drops codes.
+      const id = randomId("event");
+      const home = this.store.db
+        .query("SELECT id FROM entities WHERE type = 'area' AND kind = 'home' AND deleted_at IS NULL LIMIT 1")
+        .get() as { id: string } | null;
+      const areaId = home?.id ?? null;
+      const due = typeof suggestion.due_at === "string" ? suggestion.due_at : null;
+      this.writeEntity(
+        access,
+        id,
+        "event",
+        {
+          title: travelSafeTitle(item.body),
+          body: item.body,
+          status: "upcoming",
+          kind: "trip",
+          area_id: areaId,
+          tier: "household",
+          due_at: due,
+          properties: { from_inbox: item.id, arrival: true, ...attachmentProps },
+        },
+        null,
+        "owner",
+        originRef,
+      );
+      return { type: "event", id };
     }
     if (suggestion.route === "file" && suggestion.entity_id) {
       return { type: suggestion.entity_type ?? "area", id: suggestion.entity_id };

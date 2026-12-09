@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct CaptureView: View {
     @EnvironmentObject private var session: Session
@@ -14,6 +15,8 @@ struct CaptureView: View {
     @State private var deleting: InboxItem?
     @FocusState private var typing: Bool
     @State private var openId: String?
+    @State private var pendingPhotos: [PendingFile] = []
+    @State private var photoItem: PhotosPickerItem?
     @State private var retag = ""
     @State private var fileQuery = ""
     @State private var fileHits: [Entity] = []
@@ -42,9 +45,22 @@ struct CaptureView: View {
                         tierButton("Personal", "personal")
                         tierButton("Private", "private")
                     }
+                    PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                        Label(
+                            pendingPhotos.isEmpty
+                                ? "Add a photo or receipt"
+                                : "\(pendingPhotos.count) photo\(pendingPhotos.count == 1 ? "" : "s") attached",
+                            systemImage: "photo"
+                        )
+                        .font(Theme.small)
+                        .foregroundStyle(Theme.ink)
+                    }
+                    .onChange(of: photoItem) { _, item in
+                        Task { await attach(item) }
+                    }
                     Button(saving ? "Saving" : "Save") { Task { await save() } }
                         .buttonStyle(PillButtonStyle())
-                        .disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(saving || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingPhotos.isEmpty))
                     if let saved { MessageLine(text: saved) }
                     if let message { MessageLine(text: message, isError: true) }
                     SmallLabel(text: items.isEmpty ? "Inbox · empty" : "Inbox · \(items.count)")
@@ -88,6 +104,7 @@ struct CaptureView: View {
                     Button("Task") { Task { await make(item, "task") } }.buttonStyle(ChipButtonStyle())
                     Button("Note") { Task { await make(item, "note") } }.buttonStyle(ChipButtonStyle())
                     Button("Person") { Task { await make(item, "person") } }.buttonStyle(ChipButtonStyle())
+                    Button("Trip") { Task { await make(item, "trip") } }.buttonStyle(ChipButtonStyle())
                 }
                 SmallLabel(text: "Or keep it as a note about")
                 TextField(hint: "Find a person, a project, a thing", text: $fileQuery)
@@ -133,10 +150,20 @@ struct CaptureView: View {
     }
 
     private func subtitle(_ item: InboxItem) -> String {
-        if let label = item.suggestion?.label { return label }
-        let tags = item.tags ?? []
-        if tags.isEmpty { return "Waiting" }
-        return tags.map { "#\($0)" }.joined(separator: " ")
+        var parts: [String] = []
+        if let label = item.suggestion?.label { parts.append(label) }
+        else {
+            let tags = item.tags ?? []
+            if tags.isEmpty { parts.append("Waiting") }
+            else { parts.append(tags.map { "#\($0)" }.joined(separator: " ")) }
+        }
+        if let files = item.attachments, !files.isEmpty {
+            let named = files.compactMap(\.name).filter { !$0.isEmpty }
+            if named.count == 1 { parts.append(named[0]) }
+            else if !named.isEmpty { parts.append("\(named.count) attachments") }
+            else { parts.append("Attachment") }
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func tierButton(_ title: String, _ value: String) -> some View {
@@ -168,20 +195,34 @@ struct CaptureView: View {
 
     private func save() async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !saving else { return }
+        guard (!trimmed.isEmpty || !pendingPhotos.isEmpty), !saving else { return }
         saving = true
         defer { saving = false }
+        let attachments: [[String: String]] = pendingPhotos.map { file in
+            var row = ["kind": file.kind, "name": file.name, "content_type": file.contentType]
+            if let data = file.dataBase64, !data.isEmpty { row["data_base64"] = data }
+            return row
+        }
         do {
-            _ = try await session.client().captureInbox(text: trimmed, source: "app", tier: tier, attachments: [])
+            _ = try await session.client().captureInbox(
+                text: trimmed.isEmpty ? "Photo" : trimmed,
+                source: "app",
+                tier: tier,
+                attachments: attachments
+            )
             text = ""
+            pendingPhotos = []
+            photoItem = nil
             tier = "personal"
             message = nil
             saved = "Saved to the inbox."
             await reload()
         } catch let error as HMNError where error.isUnreachable || error == .fault {
             // Your HMN did not take it now. The phone keeps it, and sends it when your HMN answers.
-            InboxQueue.enqueue(text: trimmed, source: "app", privateNote: false, tier: tier, attachments: [])
+            InboxQueue.enqueue(text: trimmed, source: "app", privateNote: false, tier: tier, attachments: pendingPhotos)
             text = ""
+            pendingPhotos = []
+            photoItem = nil
             tier = "personal"
             message = nil
             saved = "Kept on this phone. It goes to the inbox when your HMN answers."
@@ -189,6 +230,22 @@ struct CaptureView: View {
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func attach(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        do {
+            if let photo = try await item.loadTransferable(type: PhotoData.self),
+               let file = InboxQueue.encodeImageData(photo.data) {
+                pendingPhotos.append(file)
+                message = nil
+            } else {
+                message = "That photo could not be attached."
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+        photoItem = nil
     }
 
     private func act(_ item: InboxItem, _ action: String) async {

@@ -107,9 +107,14 @@ test("a habit shows on Today only on its days", async () => {
   try {
     await make(app, "habit", { title: "Example Monday stretch", status: "active", properties: { days: ["mon"] } });
     await make(app, "habit", { title: "Example daily walk", status: "active" });
-    const shown = titles(await screen(app, "today"));
+    const today = await screen(app, "today");
+    const shown = titles(today);
     expect(shown).toContain("Example daily walk");
-    expect(shown).not.toContain("Example Monday stretch");
+    // A weekly habit for another day can still appear under Coming up in the two-week horizon.
+    const routines = today.sections.find((section: { id: string }) => section.id === "routines");
+    const routineTitles = (routines?.items ?? []).map((item: { title: string }) => item.title);
+    expect(routineTitles).toContain("Example daily walk");
+    expect(routineTitles).not.toContain("Example Monday stretch");
   } finally {
     app.close();
   }

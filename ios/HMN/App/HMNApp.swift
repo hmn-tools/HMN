@@ -235,7 +235,11 @@ final class Session: ObservableObject {
         for queued in InboxQueue.pending() {
             let item = queued.item
             var text = item.text
-            let attachments = item.attachments.map { ["kind": $0.kind, "name": $0.name, "content_type": $0.contentType] }
+            let attachments: [[String: String]] = item.attachments.map { file in
+                var row = ["kind": file.kind, "name": file.name, "content_type": file.contentType]
+                if let data = file.dataBase64, !data.isEmpty { row["data_base64"] = data }
+                return row
+            }
             if item.privateNote && !text.contains("#private") {
                 text = text.isEmpty ? "#private" : "\(text) #private"
             }

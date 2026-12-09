@@ -1,9 +1,26 @@
 import Foundation
+import UniformTypeIdentifiers
+import CoreTransferable
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Bytes from PhotosPicker / the share sheet, for Transferable loads.
+struct PhotoData: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { data in PhotoData(data: data) }
+        DataRepresentation(importedContentType: .jpeg) { data in PhotoData(data: data) }
+        DataRepresentation(importedContentType: .png) { data in PhotoData(data: data) }
+    }
+}
 
 struct PendingFile: Codable {
     var kind: String
     var name: String
     var contentType: String
+    /// JPEG or file bytes, base64. Capped to fit the server's attachment limit.
+    var dataBase64: String?
 }
 
 struct PendingCapture: Codable {
@@ -30,6 +47,8 @@ enum InboxQueue {
     static let suite = "group.org.hmn"
     static let queueKey = "hmn.inbox.queue"
     static let openKey = "hmn.open.capture"
+    /// Keep under the server's 200_000-character base64 cap.
+    static let maxAttachmentChars = 180_000
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: suite) ?? .standard
@@ -91,6 +110,41 @@ enum InboxQueue {
 
     static func requestOpen() {
         defaults.set(true, forKey: openKey)
+    }
+
+    /// JPEG-compress image bytes until they fit the attachment cap, then base64.
+    static func encodeImageData(_ data: Data, name: String = "photo.jpg") -> PendingFile? {
+        #if canImport(UIKit)
+        guard let image = UIImage(data: data) else {
+            let encoded = data.base64EncodedString()
+            guard encoded.count <= maxAttachmentChars else { return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: nil) }
+            return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: encoded)
+        }
+        var quality: CGFloat = 0.7
+        var encoded = ""
+        while quality >= 0.2 {
+            guard let jpeg = image.jpegData(compressionQuality: quality) else { break }
+            encoded = jpeg.base64EncodedString()
+            if encoded.count <= maxAttachmentChars {
+                return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: encoded)
+            }
+            quality -= 0.1
+        }
+        // Still too large: keep the stub so the share is not lost, without bytes.
+        return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: nil)
+        #else
+        let encoded = data.base64EncodedString()
+        guard encoded.count <= maxAttachmentChars else { return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: nil) }
+        return PendingFile(kind: "photo", name: name, contentType: "image/jpeg", dataBase64: encoded)
+        #endif
+    }
+
+    static func encodeFileData(_ data: Data, name: String, contentType: String) -> PendingFile {
+        let encoded = data.base64EncodedString()
+        if encoded.count <= maxAttachmentChars {
+            return PendingFile(kind: "file", name: name, contentType: contentType, dataBase64: encoded)
+        }
+        return PendingFile(kind: "file", name: name, contentType: contentType, dataBase64: nil)
     }
 
     private static func migrateLegacy() {
