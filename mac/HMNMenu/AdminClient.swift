@@ -102,6 +102,30 @@ final class AdminClient {
         _ = try await request(method: "POST", path: "/api/v1/admin/models/remove", body: body, allowed: [200])
     }
 
+    func captureInbox(text: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["text": text, "source": "app", "tier": "personal"])
+        _ = try await request(method: "POST", path: "/api/v1/inbox", body: body, allowed: [201])
+    }
+
+    func pendingReviewCount() async throws -> Int {
+        struct List: Decodable { var proposals: [Item]; struct Item: Decodable { var id: String } }
+        let (_, data) = try await request(method: "GET", path: "/api/v1/proposals?status=pending", body: nil, allowed: [200])
+        return try decode(List.self, from: data).proposals.count
+    }
+
+    func peopleForMembers() async throws -> [DeskPerson] {
+        let (_, data) = try await request(method: "GET", path: "/api/v1/people", body: nil, allowed: [200])
+        let list = try decode(PeopleDeskList.self, from: data)
+        return list.people.filter { $0.person.kind != "self" && !$0.organisation }
+    }
+
+    func memberPair(personId: String, role: String) async throws -> MemberPairingCode {
+        let body = try JSONSerialization.data(withJSONObject: ["person_id": personId, "role": role, "fridge": false])
+        let (_, data) = try await request(method: "POST", path: "/api/v1/members/pairing", body: body, allowed: [201])
+        return try decode(MemberPairingCode.self, from: data)
+    }
+
+
     private func decode<T: Decodable>(_ type: T.Type, method: String, path: String, authorize: Bool = true) async throws -> T {
         let (_, data) = try await request(method: method, path: path, body: nil, authorize: authorize, allowed: [200])
         return try decode(type, from: data)

@@ -270,5 +270,35 @@ enum ServerState: Equatable {
 
 /// The card that an error belongs to, so the sentence sits next to its control.
 enum NoticeArea: Equatable {
-    case general, server, owner, outside, hide, pair, phones, backups, models
+    case general, server, owner, outside, hide, pair, phones, backups, models, desk, family
+}
+
+
+struct PeopleDeskList: Decodable {
+    var people: [DeskPerson]
+}
+
+struct DeskPerson: Decodable, Identifiable, Equatable {
+    var person: DeskPersonBody
+    var organisation: Bool
+    var id: String { person.id }
+    var title: String { person.title }
+}
+
+struct DeskPersonBody: Decodable, Equatable {
+    var id: String
+    var title: String
+    var kind: String?
+}
+
+struct MemberPairingCode: Decodable, Equatable {
+    var code: String
+    var expiresAt: String
+    var payload: String
+    var role: String
+
+    enum CodingKeys: String, CodingKey {
+        case code, payload, role
+        case expiresAt = "expires_at"
+    }
 }

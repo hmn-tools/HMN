@@ -27,6 +27,8 @@ struct MenuRootView: View {
                     }
                     serverSection
                     if model.panelsReady {
+                        deskSection
+                        familySection
                         externalSection
                         hideSection
                         pairSection
@@ -171,6 +173,71 @@ struct MenuRootView: View {
             }
             .disabled(model.busy)
             note(.hide)
+        }
+        .gardenCard()
+    }
+
+    private var deskSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label("Desk")
+            TextField("Capture a thought", text: $model.captureDraft)
+                .textFieldStyle(.plain)
+                .font(Theme.font(14))
+                .padding(8)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            QuietButton(title: "Save to inbox", filled: true) { Task { await model.capture() } }
+                .disabled(model.busy || model.captureDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Text(model.reviewWaiting == 0 ? "Review is clear." : "Review · \(model.reviewWaiting) waiting")
+                .font(Theme.font(13))
+                .foregroundStyle(Theme.stone)
+            Text("No titles here. Open Review on your phone.")
+                .font(Theme.font(12))
+                .foregroundStyle(Theme.graphite)
+            note(.desk)
+        }
+        .gardenCard()
+    }
+
+    private var familySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label("Family phones")
+            if model.familyPeople.isEmpty {
+                Text("Add people in HMN first, then make a code here.")
+                    .font(Theme.font(13))
+                    .foregroundStyle(Theme.graphite)
+            } else {
+                Picker("Person", selection: $model.familyPersonId) {
+                    ForEach(model.familyPeople) { person in
+                        Text(person.title).tag(person.id)
+                    }
+                }
+                .labelsHidden()
+                HStack(spacing: 8) {
+                    QuietButton(title: "Partner", filled: model.familyRole == "partner") { model.familyRole = "partner" }
+                    QuietButton(title: "Child", filled: model.familyRole == "child") { model.familyRole = "child" }
+                }
+                QuietButton(title: "Make a member code", filled: true) { Task { await model.pairMember() } }
+                    .disabled(model.busy || model.familyPersonId.isEmpty)
+            }
+            if !model.memberCode.isEmpty {
+                Text(model.memberCode)
+                    .font(Theme.mono(21, weight: .semibold))
+                    .tracking(4)
+                    .foregroundStyle(Theme.ink)
+                    .textSelection(.enabled)
+                Text("Their phone scans this once, in the next ten minutes.")
+                    .font(Theme.font(13))
+                    .foregroundStyle(Theme.stone)
+                if let image = QRCode.image(for: model.memberPayload) {
+                    Image(nsImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 148, height: 148)
+                        .accessibilityLabel("QR code for a family phone")
+                }
+            }
+            note(.family)
         }
         .gardenCard()
     }

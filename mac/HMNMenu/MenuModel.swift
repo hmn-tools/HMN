@@ -30,6 +30,13 @@ final class MenuModel: ObservableObject {
     @Published var spendNotice = false
     @Published var externalOn = false
     @Published var externalPort = "8788"
+    @Published var captureDraft = ""
+    @Published var reviewWaiting = 0
+    @Published var familyPeople: [DeskPerson] = []
+    @Published var familyPersonId = ""
+    @Published var familyRole = "partner"
+    @Published var memberCode = ""
+    @Published var memberPayload = ""
 
     private var client: AdminClient?
     private var cachedOwnerKey: String?
@@ -74,6 +81,10 @@ final class MenuModel: ObservableObject {
         chain = "Not checked"
         pairingCode = ""
         pairingPayload = ""
+        reviewWaiting = 0
+        familyPeople = []
+        memberCode = ""
+        memberPayload = ""
     }
 
     func refresh() async {
@@ -123,6 +134,7 @@ final class MenuModel: ObservableObject {
             let status = try await next.status()
             hiddenCount = status.devices.hidden
             pairedCount = status.devices.paired
+            await loadDesk()
             version = status.version
             devices = try await next.devices().devices
             backups = try await next.backups().backups
@@ -279,6 +291,51 @@ final class MenuModel: ObservableObject {
             return "The server did not answer."
         case .undecodable:
             return "The server refused."
+        }
+    }
+
+    func capture() async {
+        let text = captureDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            guard let client else { throw AdminFailure.unreachable }
+            try await client.captureInbox(text: text)
+            captureDraft = ""
+            notice = "Saved to the inbox."
+            noticeArea = .desk
+            reviewWaiting = (try? await client.pendingReviewCount()) ?? reviewWaiting
+        } catch let error as AdminFailure {
+            noticeArea = .desk
+            notice = Self.notice(for: error)
+        } catch {
+            noticeArea = .desk
+            notice = "The server refused."
+        }
+    }
+
+    func loadDesk() async {
+        guard let client else { return }
+        do {
+            reviewWaiting = try await client.pendingReviewCount()
+            familyPeople = try await client.peopleForMembers()
+            if familyPersonId.isEmpty { familyPersonId = familyPeople.first?.id ?? "" }
+        } catch {
+            // Desk is optional on refresh; the admin cards still show.
+        }
+    }
+
+    func pairMember() async {
+        let personId = familyPersonId
+        guard !personId.isEmpty else { return }
+        await run(.family) {
+            guard let client = self.client else { throw AdminFailure.unreachable }
+            let code = try await client.memberPair(personId: personId, role: self.familyRole)
+            self.memberCode = code.code
+            self.memberPayload = code.payload
+            self.notice = ""
+            self.noticeArea = .family
         }
     }
 }

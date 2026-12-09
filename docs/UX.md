@@ -223,7 +223,9 @@ The sheet is a washed terminal list, not a form with types.
 - Personal is the default. One tap marks the capture Private. `#private` or `#sealed` does the same and wins if it is stricter. `#sealed` needs the vault before the phone will show it back.
 - Save puts it in the inbox. It does not create a task.
 
-Shortcuts also has **Send to HMN**, for automations. It takes text, a URL, or JSON, plus an optional tag and a tier hint. The hint can raise the capture to Private or Sealed. It cannot make it Public. Examples are in [SHORTCUTS.md](SHORTCUTS.md). Voice notes are not in this build.
+Shortcuts also has **Send to HMN**, for automations. It takes text, a URL, or JSON, plus an optional tag and a tier hint. The hint can raise the capture to Private or Sealed. It cannot make it Public. Examples are in [SHORTCUTS.md](SHORTCUTS.md). The share sheet and Capture can keep a photo or receipt (JPEG bytes, capped). Voice notes are not in this build.
+
+Booking mail (or `#trip` / `#travel`) suggests a **Trip**: Accept makes a Household trip event with a fridge-safe title (confirmation codes stripped) so Lock and the fridge can name the day. The full body stays on the event.
 
 Each row shows the words and the route the tags suggest: a task, a person, a reading note, or an area. A row with no route says "Waiting". That one stays until the owner files it, or until the triage worker does. The worker reads the inbox through the policy layer, so a private row is not in its list.
 
@@ -361,7 +363,11 @@ Settings → Activity. The audit log. Each row is a time, an action (`read`, `wr
 
 ## Menu bar
 
-The Mac menu bar is the same paper, the same type, and the same stripe. It is not a phone screen. It does not show Today, family names, or note titles.
+The Mac menu bar is the same paper, the same type, and the same stripe. It is not a phone screen. The admin strip does not list Today rows, family names, or note titles.
+
+**Desk.** A capture field saves to the inbox at Personal. A line names how many Review proposals are waiting, without titles. Full Today and Review stay on the phone (or a later Desk window).
+
+**Family phones.** Pick a person, Partner or Child, and make a member code with a QR. Their phone pairs to this HMN. Member mode is Home, Lists, and Family.
 
 It names the state of the server: Stopped, Starting, Running, Not answering, or Had a fault. The cards for phones, backups, and activity show only while it runs. Start, Stop, and Restart talk to launchd, and a button that does nothing in the current state is dimmed. **Hide my things** drops every paired phone to Public and does not delete anything. **Show my things** clears that. **Pair a phone** shows the eight-character code and a QR of the `hmn://pair` payload. Phones list with Revoke. Backups can be taken and restored. Activity is the audit list, plus one line for whether the hash chain verifies. A broken chain is in the danger colour as well as the words. Teal is not the only signal.
 
