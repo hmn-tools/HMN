@@ -374,6 +374,8 @@ async function route(hmn: Hmn, req: Request, ip: string | null, fingerprint: str
     return json({ results: await hmn.mirrorCalendars(true) });
   }
   if (req.method === "GET" && pathname === "/api/v1/reminders") return json(hmn.reminders(access));
+  if (req.method === "GET" && pathname === "/api/v1/whatsapp") return json(hmn.whatsapp(access));
+  if (req.method === "POST" && pathname === "/api/v1/whatsapp") return json(hmn.whatsappSelect(access, await readJson(req)));
   if (req.method === "POST" && pathname === "/api/v1/reminders") return json(hmn.remindersSelect(access, await readJson(req)));
   if (req.method === "POST" && pathname === "/api/v1/reminders/sync") {
     assertScope(access, "write");

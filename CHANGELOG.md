@@ -4,6 +4,7 @@
 
 Update the server and the iPhone app together.
 
+- WhatsApp for Mac: a read-only reader of the local chat database on the mini. It copies the database and reads the copy, so WhatsApp's files are not changed. It is off until the owner chooses chats. A chosen chat is Personal, Private, or Sealed, Private by default, and findings from chosen chats wait in Review. Only the owner, on a surface that can see Private, can list or choose chats. If macOS does not allow the server to read the database, the status says so. No worker reads chats yet.
 - Capture keeps photo and receipt bytes from the share sheet and Capture (capped). Inbox lists names only; filing a note keeps the bytes.
 - Travel as an arrival path: email/webhook booking text, or `#trip` / `#travel`, suggests a Household trip for the fridge and Lock, without confirmation codes in the title. Today has a Travel section.
 - Desk on the Mac menu: capture to the inbox, and a Review waiting count without titles.

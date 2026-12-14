@@ -34,6 +34,8 @@ import {
 import { calendarUrlAllowed, fetchIcs, isCalendar, startOfDay } from "./plugins/calendar";
 import { reminderDrafts, shouldMirrorList, type ReminderList } from "./plugins/reminders";
 import { canReadReminders, readReminders, remindersAuth, writeReminderCompleted } from "./reminders-helper";
+import { defaultWhatsAppDatabase, listWhatsAppChats, probeWhatsApp, readWhatsAppMessages, type WhatsAppChat, type WhatsAppMessage } from "./whatsapp-store";
+import { parseChoices as parseWhatsAppChoices, isWhatsAppTier, whatsAppDrafts, WHATSAPP_DEFAULT_TIER, WHATSAPP_TIERS, type WhatsAppChoice, type WhatsAppFinding } from "./plugins/whatsapp";
 import { exchangeGoogleCode, googleAuthURL, GOOGLE_SCOPE, listGoogleEvents, refreshGoogleAccess } from "./plugins/google";
 import { runPlugin } from "./plugins/sandbox";
 import { clampTier, mentionsTitle, parseCapture, slug, suggestRoute, titleFromBody, travelSafeTitle, type InboxSuggestion } from "./inbox";
@@ -3361,6 +3363,197 @@ export class Hmn {
     this.writeEntity(this.remindersAccess(), id, "source", { title: "Apple Reminders", kind: "reminders", tier: "household", properties: { plugin: "reminders" } }, null, "plugin", "reminders");
     this.store.persist();
     return id;
+  }
+
+  // ---- WhatsApp for Mac: a read-only reader of the local chat database, off until the owner chooses chats. ----
+
+  /** Tests point this at a fixture database. */
+  whatsappDatabasePath: string | null = null;
+
+  private whatsappPath(): string {
+    return this.whatsappDatabasePath ?? defaultWhatsAppDatabase();
+  }
+
+  /** Only the owner, on a surface that may see Private. Not an agent key, an outside client, a member, or a guest. */
+  private assertWhatsAppOwner(access: Access) {
+    const p = access.principal;
+    if (p.scope !== "write" || p.external || p.member || p.guest) {
+      throw new ApiError(403, "forbidden", "Only the owner can see or choose WhatsApp chats.");
+    }
+    if (!covers(access.ceiling, "private")) {
+      throw new ApiError(403, "ceiling", "WhatsApp chats are shown only on a surface that can see Private.");
+    }
+  }
+
+  private whatsappSourceId(): string | null {
+    const row = this.store.db
+      .query("SELECT id FROM entities WHERE deleted_at IS NULL AND type = 'source' AND kind = 'whatsapp' ORDER BY created_at LIMIT 1")
+      .get() as { id: string } | null;
+    return row?.id ?? null;
+  }
+
+  private whatsappChoices(): WhatsAppChoice[] {
+    const id = this.whatsappSourceId();
+    if (!id) return [];
+    const row = this.raw(id);
+    if (!row) return [];
+    const stored = this.plain(row).properties.chats;
+    // The choice is kept sealed on the row, and plain() opens it only for a Sealed row.
+    if (typeof stored === "string" && isSealed(stored)) {
+      try {
+        return parseWhatsAppChoices(JSON.parse(openString(this.store.sealedKey, stored)));
+      } catch {
+        return [];
+      }
+    }
+    return parseWhatsAppChoices(stored);
+  }
+
+  private whatsappAccess(): Access {
+    const principal: Principal = {
+      id: "plugin:whatsapp",
+      name: "WhatsApp",
+      kind: "key",
+      scope: "write",
+      maxTier: "private",
+      vault: false,
+      denyAreas: [],
+      allowAreas: null,
+      allowTypes: null,
+      forcedCeiling: "private",
+    };
+    return { principal, surface: "api", grant: false, ceiling: "private" };
+  }
+
+  /** Whether WhatsApp can be read, and which chats the owner chose. Chat names are listed only when the database is readable. */
+  whatsapp(access: Access) {
+    this.assertWhatsAppOwner(access);
+    const probe = probeWhatsApp(this.whatsappPath());
+    const choices = this.whatsappChoices();
+    const chosen = new Map(choices.map((choice) => [choice.id, choice.tier]));
+    let chats: Array<WhatsAppChat & { chosen: boolean; tier: Tier | null }> = [];
+    let detail = probe.detail;
+    if (probe.readable) {
+      try {
+        chats = listWhatsAppChats(this.whatsappPath()).map((chat) => ({
+          ...chat,
+          chosen: chosen.has(chat.id),
+          tier: chosen.get(chat.id) ?? null,
+        }));
+      } catch {
+        detail = "The WhatsApp chats could not be listed.";
+      }
+    }
+    return {
+      state: probe.state,
+      installed: probe.installed,
+      readable: probe.readable,
+      detail,
+      database_modified_at: probe.database_modified_at,
+      chat_count: probe.chats,
+      enabled: choices.length > 0,
+      source_id: this.whatsappSourceId(),
+      chosen: choices,
+      tiers: WHATSAPP_TIERS,
+      default_tier: WHATSAPP_DEFAULT_TIER,
+      chats,
+    };
+  }
+
+  /**
+   * The owner chooses chats and a tier for each. An empty list turns WhatsApp off again.
+   * The choice is kept sealed on a Private source row. Choosing reads no messages and files no proposals.
+   */
+  whatsappSelect(access: Access, body: Record<string, unknown>) {
+    this.assertWhatsAppOwner(access);
+    if (!Array.isArray(body.chats)) throw new ApiError(422, "bad_chats", "chats is a list of { id, tier }.");
+    const choices: WhatsAppChoice[] = [];
+    for (const item of body.chats) {
+      const entry = asObject(item);
+      if (typeof entry.id !== "string" || !/^\d+$/.test(entry.id)) throw new ApiError(422, "bad_chat", "A chat id is the number of a WhatsApp chat.");
+      const tier = entry.tier === undefined || entry.tier === null ? WHATSAPP_DEFAULT_TIER : entry.tier;
+      if (!isWhatsAppTier(tier)) throw new ApiError(422, "bad_tier", "A WhatsApp chat is Personal, Private, or Sealed. It is never Public or Household.");
+      if (!choices.some((choice) => choice.id === entry.id)) choices.push({ id: entry.id, tier });
+    }
+    let sourceId = this.whatsappSourceId();
+    if (!sourceId && choices.length === 0) return this.whatsapp(access);
+    if (!sourceId) {
+      sourceId = randomId("source");
+      this.writeEntity(
+        this.whatsappAccess(),
+        sourceId,
+        "source",
+        { title: "WhatsApp", kind: "whatsapp", tier: "private", properties: { plugin: "whatsapp" } },
+        null,
+        "owner",
+        "whatsapp",
+      );
+    }
+    const existing = this.raw(sourceId)!;
+    const properties = {
+      ...asObject(this.plain(existing).properties),
+      plugin: "whatsapp",
+      chats: choices,
+      _privacy: { ...asObject(asObject(this.plain(existing).properties)._privacy), chats: "sealed" },
+    };
+    this.writeEntity(access, sourceId, "source", { properties, tier: "private" }, existing, "owner", "whatsapp");
+    this.store.persist();
+    return this.whatsapp(access);
+  }
+
+  /**
+   * The text messages of the chosen chats, for a local reader. With no chosen chat, nothing is opened or read.
+   * There is no route for this: message text does not leave the mini through the API.
+   */
+  whatsappMessagesForLocalReader(options: { perChat?: number; since?: Date | null } = {}): WhatsAppMessage[] {
+    const choices = this.whatsappChoices();
+    if (choices.length === 0) return [];
+    return readWhatsAppMessages(choices.map((choice) => choice.id), { path: this.whatsappPath(), ...options });
+  }
+
+  /**
+   * File findings from chosen chats as proposals that wait for the owner. A finding from a chat that is not chosen
+   * is dropped, and each proposal has the tier of its chat, never below Personal. Nothing is written to the graph
+   * until the owner approves.
+   */
+  proposeWhatsAppFindings(findings: WhatsAppFinding[]) {
+    const choices = this.whatsappChoices();
+    const drafts = whatsAppDrafts(findings, choices, this.whatsappSourceId());
+    const access = this.whatsappAccess();
+    const out = [];
+    for (const draft of drafts) {
+      // A Sealed proposal keeps its payload encrypted, so the waiting proposals are opened here and compared in code.
+      const pending = this.store.db
+        .query("SELECT id, payload FROM proposals WHERE source = 'plugin:whatsapp' AND status = 'pending' ORDER BY created_at ASC")
+        .all() as Array<{ id: string; payload: string | null }>;
+      const waiting =
+        pending.find((row) => {
+          if (!row.payload) return false;
+          try {
+            const text = isSealed(row.payload) ? openString(this.store.sealedKey, row.payload) : row.payload;
+            const payload = asObject(JSON.parse(text));
+            return asObject(payload.entity).external_id === draft.external_id;
+          } catch {
+            return false;
+          }
+        }) ?? null;
+      if (waiting) {
+        out.push({ id: waiting.id, external_id: draft.external_id, status: "pending" });
+        continue;
+      }
+      const proposal = this.createProposal(
+        access,
+        { op: "create", payload: { op: "create", entity: draft.entity, links: [] }, reason: draft.reason },
+        "whatsapp",
+        { source: "plugin:whatsapp", forceReview: true },
+      );
+      out.push({
+        id: proposal && "id" in proposal ? proposal.id : null,
+        external_id: draft.external_id,
+        status: proposal && "status" in proposal ? String(proposal.status) : "pending",
+      });
+    }
+    return out;
   }
 
   private remindersAccess(): Access {
