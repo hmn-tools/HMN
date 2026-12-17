@@ -116,7 +116,12 @@ struct AgentsView: View {
     }
 
     private var waitingLabel: String {
-        current == nil ? "Nothing waiting" : "\(proposals.count) waiting"
+        let open = proposals.filter { !$0.redacted }
+        let sealed = proposals.count - open.count
+        if open.isEmpty && sealed == 0 { return "Nothing waiting" }
+        if open.isEmpty { return sealed == 1 ? "1 sealed" : "\(sealed) sealed" }
+        if sealed == 0 { return "\(open.count) waiting" }
+        return "\(open.count) waiting · \(sealed) sealed"
     }
 
     /** Each source that has two or more waiting proposals, in the order of the queue. */

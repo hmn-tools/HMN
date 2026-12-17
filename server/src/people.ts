@@ -6,14 +6,14 @@
 import type { EntityView, LinkView } from "./policy";
 import { dueDateKey, eventOver, hasClock, zoned } from "./time";
 
-/** A row linked to the person. `when` is "Fri 13/11 · 16:30", "today", or null for a row with no date. */
+/** A row linked to the person. `when` is "Fri 13 Nov · 16:30", "today", or null for a row with no date. */
 export type PersonLinked = { entity: EntityView; rel: string; direction: "out" | "in"; link_id: string; when: string | null };
 
 export type PersonPage = {
   person: EntityView;
   kind_title: string | null;
   organisation: boolean;
-  /** "Child · School concert · Fri 13/11": the relation, and the next date with them. */
+  /** "Child · School concert · Fri 13 Nov": the relation, and the next date with them. */
   line: string;
   next: PersonLinked[];
   tasks: PersonLinked[];
@@ -88,14 +88,14 @@ export function buildPersonPage(input: {
   };
 }
 
-/** "Spouse · Dinner · Fri 13/11", "Child · Dentist · today", or only "Spouse". */
+/** "Spouse · Dinner · Fri 13 Nov", "Child · Dentist · today", or only "Spouse". */
 export function personLine(kindTitle: string | null, next: EntityView | null, now: Date, timeZone: string): string {
   const parts = [kindTitle];
   if (next?.due_at) parts.push(next.title, dayLabel(next.due_at, now, timeZone));
   return parts.filter((part): part is string => Boolean(part)).join(" · ");
 }
 
-/** "today", "tomorrow", or "Fri 13/11", in the owner's time zone. */
+/** "today", "tomorrow", or "Fri 13 Nov", in the owner's time zone. Day-first, month as a word. */
 export function dayLabel(due: string, now: Date, timeZone: string): string {
   const key = dueDateKey(due, timeZone);
   const today = zoned(now, timeZone).dateKey;
@@ -104,5 +104,10 @@ export function dayLabel(due: string, now: Date, timeZone: string): string {
   if (key === today) return "today";
   if (key === noon.toISOString().slice(0, 10)) return "tomorrow";
   const day = zoned(new Date(`${key}T12:00:00Z`), "UTC");
-  return `${day.weekday} ${Number(day.day)}/${Number(day.month)}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(day.month) - 1] ?? day.month;
+  const sameYear = day.year === zoned(now, timeZone).year;
+  return sameYear
+    ? `${day.weekday} ${Number(day.day)} ${month}`
+    : `${Number(day.day)} ${month} ${day.year}`;
 }

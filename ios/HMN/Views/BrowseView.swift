@@ -23,8 +23,11 @@ struct BrowseView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if root {
-                    RootTitle(title) {
-                        if canMake { RootAddButton(label: "New \(Words.type(type).lowercased())") { making = true } }
+                    VStack(alignment: .leading, spacing: 0) {
+                        RootTitle(title) {
+                            if canMake { RootAddButton(label: "New \(Words.type(type).lowercased())") { making = true } }
+                        }
+                        if type == "project" { ProjectsModeBar().padding(.top, 8) }
                     }
                     .padding(.bottom, 12)
                 }

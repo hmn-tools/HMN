@@ -19,6 +19,9 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             SmallLabel(text: "Your HMN")
                             Text(hostLabel).font(Theme.row)
+                            if let hostDetail {
+                                Text(hostDetail).font(Theme.small).foregroundStyle(Theme.stone)
+                            }
                             Button("Pair again") { showPairing = true }.buttonStyle(TextButtonStyle())
                         }
                         .card()
@@ -46,7 +49,7 @@ struct SettingsView: View {
                         row("Who sees what") { PrivacyView() }
                         row("Audit log", last: true) { AuditView() }
                     }
-                    group("The graph") {
+                    group("Browse") {
                         ForEach(graph, id: \.self) { type in
                             row(Words.type(type) + "s", last: type == graph.last) {
                                 BrowseView(type: type, title: Words.type(type) + "s", empty: "Nothing here yet.")
@@ -71,7 +74,17 @@ struct SettingsView: View {
     }
 
     private var hostLabel: String {
+        guard let url = URL(string: session.serverURL), let host = url.host else { return "Your HMN" }
+        let loopback = host == "127.0.0.1" || host == "localhost" || host.hasPrefix("127.")
+        if loopback { return "This Mac · connected" }
+        if let port = url.port { return "\(host) · connected" }
+        return "\(host) · connected"
+    }
+
+    private var hostDetail: String? {
         guard let url = URL(string: session.serverURL), let host = url.host else { return session.serverURL }
+        let loopback = host == "127.0.0.1" || host == "localhost" || host.hasPrefix("127.")
+        guard loopback else { return nil }
         return url.port.map { "\(host):\($0)" } ?? host
     }
 

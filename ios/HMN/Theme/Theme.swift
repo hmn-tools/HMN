@@ -13,7 +13,7 @@ enum Theme {
 
     // Ground and surfaces
     static let ground = adaptive(0xEAEAE7, 0x121211)
-    static let card = adaptive(0xFFFFFF, 0x252523)
+    static let card = adaptive(0xFFFFFF, 0x2C2C29)
     /// Text on ink. In dark mode ink is light, so this is dark.
     static let paper = adaptive(0xF4F4F2, 0x121211)
     /// A pressed surface, and a fill inside a card.
@@ -26,7 +26,7 @@ enum Theme {
     static let stone = adaptive(0x595956, 0x9E9E98)
 
     // Lines
-    static let hair = adaptive(0xD3D3CF, 0x42423E)
+    static let hair = adaptive(0xD3D3CF, 0x4A4A45)
     /// The line between two rows of one card.
     static let rule = adaptive(0xECECE9, 0x383835)
 
@@ -43,7 +43,7 @@ enum Theme {
     static let danger = adaptive(0xA33A2E, 0xEC8A7A)
     /// The soft shadow under a card. In dark mode a card is lifted by its lighter colour, so the shadow is darker.
     static let shadow = adaptive(0x2E2A1E, 0x000000)
-    static let shadowOpacity: Double = 0.14
+    static let shadowOpacity: Double = 0.22
 
     /// One colour with a value for light mode and a value for dark mode, as 0xRRGGBB.
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -175,7 +175,11 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .shadow(color: Theme.shadow.opacity(Theme.shadowOpacity), radius: 12, x: 0, y: 8)
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .stroke(Theme.hair.opacity(0.85), lineWidth: 1)
+            )
+            .shadow(color: Theme.shadow.opacity(Theme.shadowOpacity), radius: 14, x: 0, y: 10)
     }
 }
 
@@ -336,7 +340,7 @@ struct ChipButtonStyle: ButtonStyle {
             label
                 .font(Theme.sans(14, weight: .medium))
                 .padding(.horizontal, 14)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .background(background)
                 .foregroundStyle(foreground)
                 .clipShape(Capsule())

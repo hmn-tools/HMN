@@ -31,10 +31,10 @@ enum ReviewText {
 
     static func sourceKind(_ source: String) -> String {
         switch source.split(separator: ":").first.map(String.init) {
-        case "worker": return "worker"
-        case "plugin": return "plugin"
-        case "import": return "import"
-        default: return "outside agent"
+        case "worker": return "Worker"
+        case "plugin": return "Plugin"
+        case "import": return "Import"
+        default: return "Outside agent"
         }
     }
 

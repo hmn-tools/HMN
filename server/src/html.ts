@@ -26,7 +26,7 @@ function glyph(item: TodayScreen["sections"][number]["items"][number]): string {
     return `<svg class="ico" viewBox="0 0 24 24"><path d="M4 20V5M4 5h13l-2 4 2 4H4"/></svg>`;
   }
   if (item.glyph === "dashed") {
-    return `<svg class="ico teal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke-dasharray="2.5 3"/></svg>`;
+    return `<svg class="ico teal" viewBox="0 0 24 24"><path d="M12 3 L21 12 L12 21 L3 12 Z" fill="none"/></svg>`;
   }
   return `<i class="box"></i>`;
 }

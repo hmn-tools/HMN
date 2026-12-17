@@ -9,6 +9,7 @@ struct MenuRootView: View {
     @State private var confirmRevoke = false
     @State private var revokeName = ""
     @State private var revokeID = ""
+    @State private var showMore = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,14 +29,23 @@ struct MenuRootView: View {
                     serverSection
                     if model.panelsReady {
                         deskSection
-                        familySection
-                        externalSection
-                        hideSection
-                        pairSection
-                        deviceSection
-                        backupSection
-                        modelSection
-                        auditSection
+                        DisclosureGroup(isExpanded: $showMore) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                familySection
+                                externalSection
+                                hideSection
+                                pairSection
+                                deviceSection
+                                backupSection
+                                modelSection
+                                auditSection
+                            }
+                        } label: {
+                            Text(showMore ? "Hide tools" : "More tools")
+                                .font(Theme.font(13, weight: .medium))
+                                .foregroundStyle(Theme.ink)
+                        }
+                        .padding(.horizontal, 4)
                     }
                 }
                 .padding(.horizontal, Theme.inset)

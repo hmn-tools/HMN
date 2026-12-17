@@ -654,8 +654,10 @@ export function buildUpcoming(input: ScreenInput): TodayScreen {
   const { views, links, now, timeZone } = input;
   const roles = input.roles ?? LEGACY_ROLES;
   const today = zoned(now, timeZone).dateKey;
-  void today;
-  // The next two weeks. An event that is over, or cancelled, is not coming.
+  // Overdue open tasks belong on Upcoming too: Today shows them, so this page must not say "Nothing coming."
+  const overdue = [...views.values()]
+    .filter((entity) => isTaskRow(entity) && entity.status === "open" && entity.due_at && dueDateKey(entity.due_at, timeZone) < today)
+    .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
   const family = [...views.values()]
     .filter((entity) => entity.type === "event" && isKind(entity, roles.familyEvent) && !eventOver(entity, now, timeZone) && eventWithin(entity.due_at!, now, timeZone, UPCOMING_DAYS))
     .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
@@ -664,6 +666,21 @@ export function buildUpcoming(input: ScreenInput): TodayScreen {
     .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
   const sections: ScreenSection[] = [];
   const capped = (list: EntityView[], max: number) => (list.length > max ? { trailing: `${max} of ${list.length}` } : {});
+  if (overdue.length) {
+    sections.push({
+      id: "overdue",
+      label: "Overdue",
+      trailing: String(overdue.length),
+      items: overdue.slice(0, UPCOMING_ROWS_MAX).map((task) => ({
+        id: task.id,
+        title: task.title,
+        subtitle: taskSubtitle(task, links, timeZone, now),
+        glyph: "checkbox" as const,
+        done: false,
+        type: "task",
+      })),
+    });
+  }
   const renewalList = renewalsIn(input, 0, UPCOMING_RENEWAL_DAYS);
   const renewals = renewalSection(renewalList, UPCOMING_ROWS_MAX);
   if (renewals) sections.push(renewals);
@@ -678,14 +695,20 @@ export function buildUpcoming(input: ScreenInput): TodayScreen {
       items: fixtures.slice(0, UPCOMING_ROWS_MAX).map((event) => eventItem(event, links, timeZone, true)),
     });
   }
-  const count = family.length + fixtures.length + renewalList.length;
+  const count = overdue.length + family.length + fixtures.length + renewalList.length;
+  const summary =
+    count === 0
+      ? "Nothing coming."
+      : overdue.length && count === overdue.length
+        ? capital(`${countPhrase(overdue.length, "thing is", "things are")} overdue.`)
+        : capital(`${countPhrase(count, "thing", "things")} coming.`);
   return frame(input, {
     id: "upcoming",
     label: "upcoming",
     index: 2,
     in_deck: true,
-    greeting: "Coming up.",
-    summary: count === 0 ? "Nothing coming." : capital(`${countPhrase(count, "thing", "things")} coming.`),
+    greeting: overdue.length ? "Still open." : "Coming up.",
+    summary,
     sections,
   });
 }

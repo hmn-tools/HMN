@@ -83,6 +83,7 @@ struct FamilyTasksView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 RootTitle("Family")
+                ProjectsModeBar()
                 if !loaded && message == nil { LoadingState() }
                 if loaded && tasks.isEmpty && routines.isEmpty {
                     Text("No family tasks yet.").font(Theme.font(14)).foregroundStyle(Theme.graphite).padding(.top, 12)

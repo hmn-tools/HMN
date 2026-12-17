@@ -125,7 +125,8 @@ export function buildFridge(input: ScreenInput, id: FridgeScreenId): FridgeScree
     const who = peopleLine(item);
     return { time: time ?? clock(item, timeZone), text: label(item, links), detail: who || undefined, mark };
   };
-  const date_label = `${zone.weekday} ${Number(zone.day)}/${zone.month}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date_label = `${zone.weekday} ${Number(zone.day)} ${months[Number(zone.month) - 1] ?? zone.month}`;
   const early = (item: EntityView) => hasClock(item.due_at!) && zoned(new Date(item.due_at!), timeZone).hour < 9;
   const inProgress = (item: EntityView) => hasClock(item.due_at!) && Date.parse(item.due_at!) <= nowMs && !eventOver(item, now, timeZone, false);
   const routines = routineItems(all, links, zone, used);
@@ -720,18 +721,35 @@ function drawWeekRow(
     const cy = top + 6;
     const ink = day.today ? WHITE : BLACK;
     if (day.today) fillRoundRect(canvas, width, height, cx + 2, top + 4, cellW - 4, boxH - 8, 8, BLACK);
-    const head = `${day.weekday} ${day.date}`;
+    // Weekday letter + date — glanceable, never a truncated title.
+    const head = day.weekday.slice(0, 1).toUpperCase() + " " + day.date;
     const headW = measure(faces.monoMedium14, head);
     drawText(canvas, width, height, faces.monoMedium14, head, cx + Math.max(4, Math.floor((cellW - headW) / 2)), cy, ink, cellW - 8);
-    if (!day.count) return;
-    const first = day.items[0]?.text ?? "";
-    const more = day.count > 1 ? ` +${day.count - 1}` : "";
-    const labelY = cy + faces.monoMedium14.height + 4;
-    if (day.items[0]?.mark === "due" || day.items[0]?.mark === "left") {
-      fillRect(canvas, width, height, cx + 6, labelY + 4, 6, 6, day.today ? YELLOW : RED);
-      drawText(canvas, width, height, faces.sansRegular16, first + more, cx + 16, labelY, ink, cellW - 22);
-    } else {
-      drawText(canvas, width, height, faces.sansRegular16, first + more, cx + 6, labelY, ink, cellW - 12);
+    const dotY = cy + faces.monoMedium14.height + 8;
+    const count = day.count ?? 0;
+    if (!count) return;
+    // Coloured dots for load; a short cue only for today and tomorrow (index 0 and 1).
+    const maxDots = Math.min(count, 3);
+    const due = day.items.some((item) => item.mark === "due" || item.mark === "left");
+    const dotColor = day.today ? YELLOW : due ? RED : BLACK;
+    const totalW = maxDots * 8 + (maxDots - 1) * 4;
+    let dx = cx + Math.max(4, Math.floor((cellW - totalW) / 2));
+    for (let i = 0; i < maxDots; i++) {
+      fillRect(canvas, width, height, dx, dotY, 8, 8, day.today ? YELLOW : dotColor);
+      dx += 12;
+    }
+    if (count > 3) {
+      const more = "+" + String(count - 3);
+      drawText(canvas, width, height, faces.monoMedium14, more, cx + Math.floor((cellW - measure(faces.monoMedium14, more)) / 2), dotY + 12, ink, cellW - 8);
+    }
+    // Short cue only for today and tomorrow — keep it to a few letters so it never reads as "Example…".
+    if (index <= 1 && day.items[0]?.text) {
+      const cueFace = faces.sansRegular16;
+      const cue = day.items[0].text.trim();
+      const cueY = count > 3 ? dotY + 12 + faces.monoMedium14.height + 2 : dotY + 14;
+      if (cueY + cueFace.height < top + boxH - 4) {
+        drawText(canvas, width, height, cueFace, cue, cx + 4, cueY, ink, cellW - 8);
+      }
     }
   });
 }

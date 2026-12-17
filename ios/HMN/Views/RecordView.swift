@@ -51,6 +51,7 @@ struct RecordView: View {
     @State private var askTier: String?
     /// True while the owner decides whether to drop the edits.
     @State private var askLeave = false
+    @State private var showMore = false
 
     /// Edits that are not saved. While there are some, Back becomes Cancel, and Cancel asks first.
     private var dirty: Bool { loaded && !readOnly && draft != saved }
@@ -113,7 +114,6 @@ struct RecordView: View {
                     if isArchived { MessageLine(text: "Archived. It is out of your lists and search.") }
                     mainCard
                     if !readOnly { detailsCard }
-                    if !readOnly && !fieldSpecs.isEmpty { fieldsCard }
                     if !readOnly {
                         Button(working ? "Saving" : "Save") { Task { await save() } }
                             .buttonStyle(PillButtonStyle())
@@ -124,9 +124,26 @@ struct RecordView: View {
                         ForPeopleCard(taskId: id, links: links) { await load() }
                         ItemsEditor(parentId: id, placeholder: "Add a step", empty: "No steps.", label: "Steps")
                     }
-                    linkedCard
-                    nearby
-                    tierCard
+                    Button { withAnimation(.easeOut(duration: 0.2)) { showMore.toggle() } } label: {
+                        HStack {
+                            Text(showMore ? "Hide details" : "More details").font(Theme.sans(14, weight: .medium))
+                            Spacer()
+                            Image(systemName: showMore ? "chevron.up" : "chevron.down")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .card(padding: 0)
+                    if showMore {
+                        if !readOnly && !fieldSpecs.isEmpty { fieldsCard }
+                        linkedCard
+                        nearby
+                        tierCard
+                    }
                     footer
                 }
             }
@@ -441,10 +458,10 @@ struct RecordView: View {
         }
     }
 
-    /// A row of chips that scrolls to the chosen one, so a choice at the end of the row is never out of sight.
+    /// A row of chips that scrolls to the chosen one, with a fade so a long row shows it continues.
     private func chips(_ options: [(String, String)], selection: Binding<String>) -> some View {
         ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 6) {
                     ForEach(options, id: \.0) { option in
                         Button(option.1) { selection.wrappedValue = option.0 }
@@ -453,7 +470,15 @@ struct RecordView: View {
                             .id(option.0)
                     }
                 }
+                .padding(.trailing, 12)
             }
+            .mask(
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 28)
+                }
+            )
             .onAppear { proxy.scrollTo(selection.wrappedValue, anchor: .center) }
         }
     }

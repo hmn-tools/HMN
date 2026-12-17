@@ -30,7 +30,7 @@ test("the line of a person: the relation, and the next date", () => {
   const now = new Date("2026-11-11T04:39:00.000Z");
   expect(dayLabel("2026-11-11T09:00:00.000Z", now, "Australia/Perth")).toBe("today");
   expect(dayLabel("2026-11-12", now, "Australia/Perth")).toBe("tomorrow");
-  expect(dayLabel("2026-11-13T08:30:00.000Z", now, "Australia/Perth")).toBe("Fri 13/11");
+  expect(dayLabel("2026-11-13T08:30:00.000Z", now, "Australia/Perth")).toBe("Fri 13 Nov");
   expect(personLine("Spouse", null, now, "Australia/Perth")).toBe("Spouse");
   expect(personLine(null, null, now, "Australia/Perth")).toBe("");
 });
@@ -47,8 +47,8 @@ test("a person page has the next dates, the open tasks, the notes, and the thing
     expect(page.next.map((row) => row.entity.id)).toContain("event_concert");
     expect(page.notes.map((row) => row.entity.id)).toEqual([note.id]);
     expect(page.line.startsWith("Child · ")).toBe(true);
-    expect(page.line.endsWith("Fri 13/11")).toBe(true);
-    expect((page.next.find((row) => row.entity.id === "event_concert") as unknown as { when: string }).when).toBe("Fri 13/11 · 16:30");
+    expect(page.line.endsWith("Fri 13 Nov")).toBe(true);
+    expect((page.next.find((row) => row.entity.id === "event_concert") as unknown as { when: string }).when).toBe("Fri 13 Nov · 16:30");
 
     const luca = (await call(app, "/api/v1/person/person_luca/page", owner(app))).json as Page;
     expect(luca.tasks.map((row) => row.entity.id)).toContain("task_dentist");
@@ -78,7 +78,7 @@ test("an organisation is a person of its own kind, and the People list puts it l
     const page = (await call(app, `/api/v1/person/${school.id}/page`, owner(app))).json as Page;
     expect(page.organisation).toBe(true);
     expect(page.kind_title).toBe("Organisation");
-    expect(page.line).toBe("Organisation · Example parents' evening · Fri 13/11");
+    expect(page.line).toBe("Organisation · Example parents' evening · Fri 13 Nov");
     expect(page.people.map((row) => row.entity.id)).toEqual(["person_yves"]);
 
     const people = (await call(app, "/api/v1/people", owner(app))).json as People;

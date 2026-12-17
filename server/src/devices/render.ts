@@ -1,11 +1,17 @@
-import { GLYPH_H, GLYPH_W, GLYPHS } from "../glyphs";
 import type { TodayScreen } from "../screens";
+import { faces, MARK_40, drawText, drawMark, fillRect, strokeRoundRect, measure } from "./eink-type";
 import { BWRY_INKS, encodeBmp1, encodePngGrey, encodePngIndexed, OG } from "./image";
 
-/** Grey levels, or `bwry` for the four inks of a TRMNL BWRY (drawn here in black and white only). */
+/** Grey levels, or bwry for the four inks of a TRMNL BWRY (drawn here in black and white only). */
 export type Depth = "1" | "4" | "16" | "bwry";
 export type Panel = { width: number; height: number };
 
+const BLACK = 0;
+const WHITE = 1;
+const MARGIN = 16;
+const CARD_R = 16;
+
+/** Kept for tests and pairing setup lines that still speak in rows. */
 export function screenLines(screen: TodayScreen, limit = 22): string[] {
   const lines = [`HMN  ${screen.date_label}`, screen.greeting, screen.summary];
   for (const section of screen.sections) {
@@ -17,81 +23,104 @@ export function screenLines(screen: TodayScreen, limit = 22): string[] {
   }
   if (screen.closing) lines.push(screen.closing);
   lines.push(`> ${screen.label}  ${screen.updated_label}`);
-  return lines.map((line) => clean(line, limit > 22 ? 120 : 78)).slice(0, limit);
+  return lines.map((line) => cleanAscii(line, limit > 22 ? 120 : 78)).slice(0, limit);
 }
 
 export function renderScreen(screen: TodayScreen, format: "bmp" | "png", depth: Depth, panel: Panel = OG): Buffer {
-  const limit = panel.height > 1000 ? 40 : 22;
-  return renderLines(screenLines(screen, limit), format, depth, `> ${screen.label}`, panel);
+  return renderGarden(screen, format, depth, panel);
 }
 
 export function renderLines(lines: string[], format: "bmp" | "png", depth: Depth, bar: string, panel: Panel = OG): Buffer {
   const { width, height } = panel;
-  const scale = height > 1000 ? 2 : 1;
-  const grey = new Uint8Array(width * height);
-  grey.fill(255);
-  // Garden on a one-bit panel: no ink band at the top, and a thin rule above a plain footer, not an ink bar.
-  let y = 28 * scale;
-  const step = 20 * scale;
+  const canvas = new Uint8Array(width * height).fill(WHITE);
+  drawMark(canvas, width, height, MARK_40, MARGIN, 16, BLACK);
+  drawText(canvas, width, height, faces.sansSemibold24, "HMN", MARGIN + MARK_40.size + 12, 20, BLACK);
+  const y = 68;
+  strokeRoundRect(canvas, width, height, MARGIN, y, width - MARGIN * 2, height - y - MARGIN - 36, CARD_R, BLACK, 2);
+  let cy = y + 18;
   for (const line of lines.slice(0, -1)) {
-    blit(grey, width, height, line, 24 * scale, y, 0, scale);
-    y += step;
-    if (y > height - 40 * scale) break;
+    if (cy > height - 60) break;
+    drawText(canvas, width, height, faces.sansRegular16, line, MARGIN + 18, cy, BLACK, width - MARGIN * 2 - 36);
+    cy += 22;
   }
-  const barTop = height - 32 * scale;
-  fillRect(grey, width, 24 * scale, barTop, width - 48 * scale, scale, 0);
-  blit(grey, width, height, clean(bar.replace(/^>\s*/, ""), 80), 24 * scale, barTop + 8 * scale, 0, scale);
+  const foot = bar.replace(/^>\s*/, "");
+  fillRect(canvas, width, height, MARGIN, height - 28, width - MARGIN * 2, 1, BLACK);
+  drawText(canvas, width, height, faces.monoMedium14, foot.toUpperCase(), MARGIN, height - 22, BLACK, width - MARGIN * 2);
+  return encodeCanvas(canvas, width, height, format, depth);
+}
+
+/** Public display in Garden: cards on a calm ground, sans for words, mono for labels. Public-tier only. */
+function renderGarden(screen: TodayScreen, format: "bmp" | "png", depth: Depth, panel: Panel): Buffer {
+  const { width, height } = panel;
+  const canvas = new Uint8Array(width * height).fill(WHITE);
+  const scale = height > 1000 ? 2 : 1;
+  const margin = MARGIN * scale;
+  const mark = MARK_40;
+  drawMark(canvas, width, height, mark, margin, 14 * scale, BLACK);
+  const titleFace = scale > 1 ? faces.sansSemibold32 : faces.sansSemibold24;
+  const dateFace = faces.monoMedium18;
+  drawText(canvas, width, height, titleFace, screen.greeting || "HMN", margin + mark.size + 12 * scale, 16 * scale, BLACK, width - margin * 2 - mark.size - 12 * scale - measure(dateFace, screen.date_label) - 16);
+  const dateW = measure(dateFace, screen.date_label);
+  drawText(canvas, width, height, dateFace, screen.date_label, width - margin - dateW, 18 * scale, BLACK);
+  fillRect(canvas, width, height, margin, 52 * scale, width - margin * 2, 3 * scale, BLACK);
+  let y = 64 * scale;
+  const cardX = margin;
+  const cardW = width - margin * 2;
+  const pad = 16 * scale;
+  const summaryH = 72 * scale;
+  strokeRoundRect(canvas, width, height, cardX, y, cardW, summaryH, CARD_R, BLACK, 2);
+  drawText(canvas, width, height, faces.sansMedium20, screen.summary, cardX + pad, y + 18 * scale, BLACK, cardW - pad * 2);
+  if (screen.closing) {
+    drawText(canvas, width, height, faces.sansRegular16, screen.closing, cardX + pad, y + 44 * scale, BLACK, cardW - pad * 2);
+  }
+  y += summaryH + 12 * scale;
+  for (const section of screen.sections) {
+    const rows = section.items.slice(0, 6);
+    const rowH = 28 * scale;
+    const headH = 28 * scale;
+    const cardH = headH + rows.length * rowH + 16 * scale;
+    if (y + cardH > height - 40 * scale) break;
+    strokeRoundRect(canvas, width, height, cardX, y, cardW, cardH, CARD_R, BLACK, 2);
+    drawText(canvas, width, height, faces.monoMedium14, section.label.toUpperCase(), cardX + pad, y + 10 * scale, BLACK, cardW - pad * 2);
+    if (section.trailing) {
+      const tw = measure(faces.monoMedium14, section.trailing);
+      drawText(canvas, width, height, faces.monoMedium14, section.trailing, cardX + cardW - pad - tw, y + 10 * scale, BLACK);
+    }
+    let cy = y + headH;
+    for (const item of rows) {
+      if (item.glyph === "checkbox") {
+        strokeRoundRect(canvas, width, height, cardX + pad, cy + 6 * scale, 12 * scale, 12 * scale, 6 * scale, BLACK, 2);
+      } else {
+        fillRect(canvas, width, height, cardX + pad, cy + 8 * scale, 8 * scale, 8 * scale, BLACK);
+      }
+      drawText(canvas, width, height, faces.sansMedium20, item.title, cardX + pad + 20 * scale, cy, BLACK, cardW - pad * 2 - 20 * scale);
+      cy += rowH;
+    }
+    y += cardH + 10 * scale;
+  }
+  fillRect(canvas, width, height, margin, height - 28 * scale, width - margin * 2, 1, BLACK);
+  const foot = `${screen.label.toUpperCase()}  ${screen.updated_label}`;
+  drawText(canvas, width, height, faces.monoMedium14, foot, margin, height - 22 * scale, BLACK, width - margin * 2);
+  return encodeCanvas(canvas, width, height, format, depth);
+}
+
+function encodeCanvas(canvas: Uint8Array, width: number, height: number, format: "bmp" | "png", depth: Depth): Buffer {
   if (depth === "bwry") {
-    // A four-colour panel takes a palette PNG. A 1-bit BMP is not safe on it.
-    return encodePngIndexed(2, BWRY_INKS, (x, py) => ((grey[py * width + x] ?? 0) >= 128 ? 1 : 0), width, height);
+    return encodePngIndexed(2, BWRY_INKS, (x, py) => (canvas[py * width + x] ?? WHITE) === WHITE ? 1 : 0, width, height);
   }
   if (format === "bmp") {
-    return encodeBmp1((x, py) => (grey[py * width + x] ?? 0) >= 128);
+    return encodeBmp1((x, py) => (canvas[py * width + x] ?? WHITE) === WHITE);
   }
   if (depth === "16") {
-    return encodePngGrey(4, (x, py) => Math.round(((grey[py * width + x] ?? 255) / 255) * 15), width, height);
+    return encodePngGrey(4, (x, py) => ((canvas[py * width + x] ?? WHITE) === WHITE ? 15 : 0), width, height);
   }
   if (depth === "4") {
-    return encodePngGrey(2, (x, py) => {
-      const value = grey[py * width + x] ?? 255;
-      if (value < 64) return 0;
-      if (value < 128) return 1;
-      if (value < 200) return 2;
-      return 3;
-    }, width, height);
+    return encodePngGrey(2, (x, py) => ((canvas[py * width + x] ?? WHITE) === WHITE ? 3 : 0), width, height);
   }
-  return encodePngGrey(1, (x, py) => ((grey[py * width + x] ?? 0) >= 128 ? 1 : 0), width, height);
+  return encodePngGrey(1, (x, py) => ((canvas[py * width + x] ?? WHITE) === WHITE ? 1 : 0), width, height);
 }
 
-function clean(value: string, max = 78): string {
-  return [...value].map((ch) => (GLYPHS[ch] ? ch : ch === "·" || ch === "—" || ch === "–" ? "-" : " ")).join("").slice(0, max);
+function cleanAscii(value: string, max = 78): string {
+  return [...value].map((ch) => (/[\x20-\x7e]/.test(ch) ? ch : ch === "·" || ch === "—" || ch === "–" ? "-" : " ")).join("").slice(0, max);
 }
 
-function fillRect(grey: Uint8Array, width: number, x: number, y: number, w: number, h: number, color: number) {
-  const height = grey.length / width;
-  for (let py = y; py < y + h && py < height; py++) {
-    for (let px = x; px < x + w && px < width; px++) grey[py * width + px] = color;
-  }
-}
-
-function blit(grey: Uint8Array, width: number, height: number, text: string, x: number, y: number, color: number, scale: number) {
-  let cursor = x;
-  for (const ch of text) {
-    const glyph = GLYPHS[ch] ?? [];
-    for (let gy = 0; gy < GLYPH_H; gy++) {
-      const bits = glyph[gy] ?? 0;
-      for (let gx = 0; gx < GLYPH_W; gx++) {
-        if ((bits & (1 << (GLYPH_W - 1 - gx))) === 0) continue;
-        for (let sy = 0; sy < scale; sy++) {
-          for (let sx = 0; sx < scale; sx++) {
-            const px = cursor + gx * scale + sx;
-            const py = y + gy * scale + sy;
-            if (px < 0 || py < 0 || px >= width || py >= height) continue;
-            grey[py * width + px] = color;
-          }
-        }
-      }
-    }
-    cursor += GLYPH_W * scale;
-  }
-}

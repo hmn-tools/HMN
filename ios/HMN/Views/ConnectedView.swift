@@ -160,7 +160,7 @@ struct JournalView: View {
                 if let entry {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(entry.name).font(Theme.heading)
-                        Text("\(When.dayAndTime(entry.at)) · \(entry.model)").font(Theme.small).foregroundStyle(Theme.stone)
+                        Text("\(When.dayAndTime(entry.at)) · \(modelLabel(entry.model))").font(Theme.small).foregroundStyle(Theme.stone)
                         Text(entry.why).font(Theme.text).foregroundStyle(Theme.graphite)
                     }
                     .card()
@@ -196,6 +196,17 @@ struct JournalView: View {
         .navigationBarTitleDisplayMode(.inline)
         .background(Theme.ground.ignoresSafeArea())
         .task { await load() }
+    }
+
+
+    /// "fallback" reads as "Rules"; local runtimes keep a short name.
+    private func modelLabel(_ model: String) -> String {
+        let value = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value == "fallback" || value == "hmn.fallback" || value.hasPrefix("fallback") { return "Rules" }
+        if value == "local" { return "On this Mac" }
+        if value == "cloud" { return "Cloud" }
+        if value.hasPrefix("ollama:") { return String(model.split(separator: ":").last ?? Substring(model)) }
+        return model
     }
 
     private func load() async {

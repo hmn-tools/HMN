@@ -74,7 +74,7 @@ struct CaptureView: View {
                 .padding(.vertical, 16)
             }
             .background(Theme.ground)
-            .navigationTitle("Add a note")
+            .navigationTitle("Capture")
             .background(Theme.ground.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
@@ -166,10 +166,17 @@ struct CaptureView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func tierButton(_ title: String, _ value: String) -> some View {
-        Button(title) { tier = value }
-            .buttonStyle(ChipButtonStyle(selected: tier == value))
-            .accessibilityValue(tier == value ? "selected" : "")
+        private func tierButton(_ title: String, _ value: String) -> some View {
+        Button {
+            tier = value
+        } label: {
+            Text(title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
+        }
+        .buttonStyle(ChipButtonStyle(selected: tier == value))
+        .accessibilityAddTraits(tier == value ? [.isSelected] : [])
     }
 
     private func apply(_ tag: String) {

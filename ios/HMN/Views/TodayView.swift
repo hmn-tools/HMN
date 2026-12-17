@@ -120,7 +120,7 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.ink)
-                .accessibilityLabel("Search")
+                .accessibilityLabel("Find")
             }
             Button { session.showSettings = true } label: {
                 Image(systemName: "line.3.horizontal")
@@ -408,23 +408,36 @@ struct TodayView: View {
         Task { await load() }
     }
 
-    /// The pages of Today. The row stays above the tab bar, so that it does not move with the content.
+    /// The pages of Today, named so the owner knows what is next and can jump.
     private var pager: some View {
-        HStack(spacing: 0) {
-            ForEach(deck, id: \.self) { id in
-                Button { show(id) } label: {
-                    Capsule()
-                        .fill(screenId == id ? Theme.ink : Theme.hair)
-                        .frame(width: screenId == id ? 18 : 6, height: 6)
-                        .frame(width: 30, height: 44)
-                        .contentShape(Rectangle())
+        let names: [(id: String, title: String)] = [
+            ("today", "Today"),
+            ("upcoming", "Upcoming"),
+            ("commitments", "Commitments"),
+            ("quiet", "Quiet"),
+            ("week", "Week"),
+        ]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(names, id: \.id) { page in
+                    Button { show(page.id) } label: {
+                        Text(page.title)
+                            .font(Theme.sans(13, weight: screenId == page.id ? .semibold : .medium))
+                            .foregroundStyle(screenId == page.id ? Theme.paper : Theme.ink)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(screenId == page.id ? Theme.ink : Theme.card)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(screenId == page.id ? Color.clear : Theme.hair, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(page.title)
+                    .accessibilityAddTraits(screenId == page.id ? [.isSelected] : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(id.capitalized)
-                .accessibilityAddTraits(screenId == id ? [.isSelected] : [])
             }
+            .padding(.horizontal, 16)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
     }
 
     /// A tick on a routine, or a tick taken back when it was by mistake.
@@ -558,7 +571,13 @@ struct TodayView: View {
                 .background(Theme.ground)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
         } else if item.glyph == "dashed" {
-            Circle().stroke(Theme.tealDark, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 24, height: 24)
+            // A quiet mark: not a checkbox. A small hollow diamond reads as "undated", not "unticked".
+            Image(systemName: "diamond")
+                .font(.system(size: 14, weight: .regular))
+                .foregroundStyle(Theme.tealDark)
+                .frame(width: 32, height: 32)
+                .background(Theme.ground)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
         } else {
             DoneMark(done: item.done)
         }

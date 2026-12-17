@@ -14,17 +14,20 @@ struct ProjectsHome: View {
                 BrowseView(type: "project", title: "Projects", empty: "No projects yet.", hiddenKind: "list", root: true)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 6) {
-                Button("Projects") { mode = "projects" }.buttonStyle(ChipButtonStyle(selected: mode != "lists" && mode != "family"))
-                Button("Lists") { mode = "lists" }.buttonStyle(ChipButtonStyle(selected: mode == "lists"))
-                Button("Family") { mode = "family" }.buttonStyle(ChipButtonStyle(selected: mode == "family"))
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Theme.ground)
+    }
+}
+
+/// Projects / Lists / Family — sits under the large title on each of those screens.
+struct ProjectsModeBar: View {
+    @AppStorage("projects.mode") private var mode = "projects"
+    var body: some View {
+        HStack(spacing: 6) {
+            Button("Projects") { mode = "projects" }.buttonStyle(ChipButtonStyle(selected: mode != "lists" && mode != "family"))
+            Button("Lists") { mode = "lists" }.buttonStyle(ChipButtonStyle(selected: mode == "lists"))
+            Button("Family") { mode = "family" }.buttonStyle(ChipButtonStyle(selected: mode == "family"))
+            Spacer()
         }
+        .padding(.bottom, 8)
     }
 }
 
@@ -42,6 +45,7 @@ struct ListsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 RootTitle("Lists")
+                ProjectsModeBar()
                 if !loaded { LoadingState() }
                 if loaded && lists.isEmpty {
                     Text("No lists yet.").font(Theme.font(14)).foregroundStyle(Theme.graphite).padding(.top, 12)
@@ -388,8 +392,10 @@ struct ForPeopleCard: View {
                                 Button(person.title) { Task { await add(person.id) } }
                             }
                         } label: {
-                            Text(chosen.isEmpty ? "Add a person" : "Add").font(Theme.small).foregroundStyle(Theme.ink)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
+                            Text(chosen.isEmpty ? "Add a person" : "Add another")
+                                .font(Theme.sans(14, weight: .medium))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .overlay(Capsule().stroke(Theme.hair, lineWidth: 1))
                         }
                     }
