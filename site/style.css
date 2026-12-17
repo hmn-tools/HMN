@@ -34,6 +34,7 @@
   --bezel: #111110;
   --device: #F8F8F5;
   --shadow: rgba(46, 42, 30, 0.3);
+  --tier-household: #E8E0D0;
   --tier-personal: #DFDFDB;
   --tier-private: #5A5A57;
   --tier-sealed: #0D0D0D;
@@ -58,7 +59,7 @@
     --lilac: #9A8BB0; --coral: #D98A82; --on-coral: #0D0D0D; --sand: #E8CF8A;
     --btn-bg: #EDEDEA; --btn-fg: #151514; --dark-bg: #0A0A09; --dark-line: #2A2A27; --dark-fg: #EDEDEA; --dark-dim: #8F8F8A;
     --code-bg: #0A0A09; --code-fg: #EDEDEA; --code-dim: #8F8F8A; --bezel: #3A3A36; --device: #2B2B28; --shadow: rgba(0, 0, 0, 0.65);
-    --tier-personal: #3D3D39; --tier-private: #85857F; --tier-sealed: #EDEDEA; --tier-on: #151514;
+    --tier-household: #4A453C; --tier-personal: #3D3D39; --tier-private: #85857F; --tier-sealed: #EDEDEA; --tier-on: #151514;
     color-scheme: dark;
   }
 }
@@ -68,7 +69,7 @@
   --lilac: #9A8BB0; --coral: #D98A82; --on-coral: #0D0D0D; --sand: #E8CF8A;
   --btn-bg: #EDEDEA; --btn-fg: #151514; --dark-bg: #0A0A09; --dark-line: #2A2A27; --dark-fg: #EDEDEA; --dark-dim: #8F8F8A;
   --code-bg: #0A0A09; --code-fg: #EDEDEA; --code-dim: #8F8F8A; --bezel: #3A3A36; --device: #2B2B28; --shadow: rgba(0, 0, 0, 0.65);
-    --tier-personal: #3D3D39; --tier-private: #85857F; --tier-sealed: #EDEDEA; --tier-on: #151514;
+    --tier-household: #4A453C; --tier-personal: #3D3D39; --tier-private: #85857F; --tier-sealed: #EDEDEA; --tier-on: #151514;
   color-scheme: dark;
 }
 
@@ -180,7 +181,7 @@ code { font-family: var(--mono); font-size: 0.875em; }
 .readers { display: flex; flex-wrap: wrap; gap: 6px; }
 .readers button {
   font: 500 0.8125rem/1 var(--mono);
-  padding: 9px 13px; border-radius: 999px;
+  padding: 9px 12px; border-radius: 999px; white-space: nowrap;
   background: var(--card); color: var(--ink);
   border: 1px solid var(--hair); cursor: pointer;
 }
@@ -196,6 +197,7 @@ code { font-family: var(--mono); font-size: 0.875em; }
 @media (prefers-reduced-motion: reduce) { .row.back { animation: none; } }
 .tier { flex: none; font-family: var(--mono); font-size: var(--t-label); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--ink); line-height: 1.4; white-space: nowrap; }
 .tier.public { background: transparent; color: var(--ink); }
+.tier.household { background: var(--tier-household); color: var(--ink); border-color: var(--tier-household); }
 .tier.personal { background: var(--tier-personal); color: var(--ink); border-color: var(--tier-personal); }
 .tier.private { background: var(--tier-private); color: var(--tier-on); border-color: var(--tier-private); }
 .tier.sealed { background: var(--tier-sealed); color: var(--tier-on); border-color: var(--tier-sealed); }

@@ -1,6 +1,6 @@
 # The HMN website
 
-**Status: a second draft from 2026-11-23. It is deployed to Vercel at hmn.tools.** It exists to test the marketing and the presentation before the public release.
+**Status: updated 2026-12-17. It is deployed to Vercel at hmn.tools.** It exists to test the marketing and the presentation before the public release.
 
 The website is two static pages. [index.html](index.html) is the sales page: it is short, and it has big type and real screens. [docs.html](docs.html) is the docs page: the install, the iPhone app, the two rules, agents, calendars, workers, the display, backups, and security, each with a link to the full document. There is no build step, no script from another site, and no tracker. The typefaces and the images are files in this folder.
 
@@ -25,12 +25,13 @@ Then open `http://127.0.0.1:8765/`. The page also opens as a file, with no serve
 | `style.css` | The style of the two pages. |
 | `fonts/` | IBM Plex Mono, the same three files as the server, IBM Plex Sans, the same three files as the iPhone app, and the text of the font license. See [THIRD_PARTY.md](../THIRD_PARTY.md). |
 | `img/phone-*.webp` | Real screens of the iPhone app in the simulator, with the fictional demonstration. |
-| `img/display-upcoming.png` | The shared display image that the server made for the same day, from `/api/display/upcoming.png`. |
+| `img/display-fridge.png` | The Household kitchen fridge (Garden cards and week strip), rendered from a fictional test graph. |
+| `img/display-upcoming.png` | The Public shared-display image for the same fictional day. |
 | `img/mark.svg` | The mark. See [TRADEMARKS.md](../TRADEMARKS.md). |
 
 ## Rules for a change
 
-- The colours are the Garden colours in [docs/UX.md](../docs/UX.md). The page adds a dark set for a dark system. A screen of the app stays light in the dark set, because the app has no dark set.
+- The colours are the Garden colours in [docs/UX.md](../docs/UX.md). The page adds a dark set for a dark system. App screenshots on the page stay light, so the devices read clearly on a dark page; the iPhone app itself also has a dark set.
 - Each claim on the page is in a document of this repository. Change the document first.
 - The sales page leads with the problem: a life is spread over many apps, and the person is the one who holds it together ([docs/PHILOSOPHY.md](../docs/PHILOSOPHY.md), "From applications to personal continuity"). HMN holds it, on a Mac that the person owns. Then one line on what a calm screen does, and four panels, each from a principle in [docs/DESIGN-PRINCIPLES.md](../docs/DESIGN-PRINCIPLES.md): access at the data boundary (2), action as a proposal (5), a clear job for each surface (7), and ownership with replaceable models and devices (1, 4). The footer line is the tagline "Tools for humans", from the owner on 2026-11-23, with the domain hmn.tools. A term such as "ceiling" or "propose" needs its context on the page.
 - The two documents are working drafts. The page says only what is built. A recommendation in a draft is not a claim on the page.
@@ -49,3 +50,8 @@ A test server ran with `HMN_INSECURE_DEV_KEK=1`, its own `HMN_DATA_DIR`, `HMN_NO
 - The host is Vercel, project `hmn` on the personal account, with the root folder `site` and no build step. Since 2026-11-24 the project deploys from `hmn-tools/HMN`: a push to `main` deploys it. `.vercelignore` keeps this file and `sample-data.ts` off the site. The domain is hmn.tools, registered on 2026-11-23.
 - A social card image for a shared link.
 - Smaller font files. The six font files are TrueType, about 0.2 MB each. A WOFF2 form is smaller.
+
+
+## Refresh the display images
+
+The fridge and Public display PNGs are rendered from a disposable test graph (demo seed plus a few fictional Household rows). Do not point a render at a real HMN. `sample-data.ts` still loads a fuller fictional week into a **test** server on loopback for phone screenshots in the simulator.

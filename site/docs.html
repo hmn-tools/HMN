@@ -64,7 +64,11 @@
           <p class="label">Sources and screens</p>
           <ul>
             <li><a href="#calendars">Calendars</a></li>
+            <li><a href="#household">Household</a></li>
+            <li><a href="#capture">Capture</a></li>
+            <li><a href="#whatsapp">WhatsApp</a></li>
             <li><a href="#workers">Workers and models</a></li>
+            <li><a href="#goals">Goals</a></li>
             <li><a href="#display">A shared display</a></li>
             <li><a href="#away">The phone away from home</a></li>
           </ul>
@@ -147,11 +151,12 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
       <p>Open <code>mac/HMNMenu.xcodeproj</code> in Xcode and run HMNMenu. It needs no Apple team. The menu shows if the server answers, and it has these items:</p>
       <ul class="points">
         <li>Start, Stop, and Restart.</li>
+        <li>Desk capture to the inbox, and a Review waiting count without titles.</li>
         <li>Hide. Each paired phone drops to Public. Nothing is deleted. Show my things clears it.</li>
-        <li>Pair a phone, with a code and a QR code.</li>
+        <li>Pair a phone, with a code and a QR code. Family phones makes a code and QR for a Partner or a Child.</li>
         <li>Phones, with Revoke.</li>
         <li>Back up, and Restore.</li>
-        <li>Activity. It lists each Private and Sealed read, with no title.</li>
+        <li>Activity. It lists each Private and Sealed read, with no title. More tools holds backups, models, and audit.</li>
       </ul>
       <p class="more">The server log is <code>~/Library/Logs/HMN/server.log</code>.</p>
     </section>
@@ -172,7 +177,13 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
       </ul>
       <p>The app was run in the simulator. It was not run on a real iPhone.</p>
       <p class="more">Full documents: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/RUNNING.md">docs/RUNNING.md</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/SHORTCUTS.md">docs/SHORTCUTS.md</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/TESTFLIGHT.md">docs/TESTFLIGHT.md</a></p>
-    </section>
+          <ul class="points">
+        <li>Today has named pages: Today, Upcoming, Commitments, Quiet, and Week.</li>
+        <li>Find in the top bar opens browse for Notes, Events, Goals, Places, Things, Sources, Habits, and the Inbox.</li>
+        <li>Away from home, pair at a Tailscale address. The app pins the certificate; a matching pin is enough.</li>
+        <li>Capture takes a note, a task, a link, a photo, or a receipt. The sheet is titled Capture.</li>
+      </ul>
+</section>
 
     <section id="tiers">
       <h2>Tiers and readers</h2>
@@ -180,21 +191,22 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
       <div class="tbl"><table>
         <thead><tr><th>Tier</th><th>Where it can show</th></tr></thead>
         <tbody>
-          <tr><td><span class="tier public">Public</span></td><td>A shared display, a lock screen, a widget, and the phone. For example, the start time of a race.</td></tr>
-          <tr><td><span class="tier personal">Personal</span></td><td>The default. Your phone and your widgets. Not the shared display, and not the lock screen.</td></tr>
-          <tr><td><span class="tier private">Private</span></td><td>The phone, only after you unlock it. For example, a family date.</td></tr>
+          <tr><td><span class="tier public">Public</span></td><td>A shared display, a widget, and the phone. For example, the start time of a race.</td></tr>
+          <tr><td><span class="tier household">Household</span></td><td>The people who live in the home: the kitchen fridge, household member phones, and the owner's Lock Screen and StandBy. Not a guest, and not a Public display.</td></tr>
+          <tr><td><span class="tier personal">Personal</span></td><td>The default. Your phone and your home-screen widget. Not the shared display, and not the lock screen.</td></tr>
+          <tr><td><span class="tier private">Private</span></td><td>The phone, only after you unlock it. For example, a family date. Family defaults here.</td></tr>
           <tr><td><span class="tier sealed">Sealed</span></td><td>Hidden until you open the vault on the phone. For example, a health note or a passport note.</td></tr>
         </tbody>
       </table></div>
       <div class="tbl"><table>
         <thead><tr><th>Reader</th><th>Ceiling</th></tr></thead>
         <tbody>
-          <tr><td>Shared display, lock screen</td><td>Public</td></tr>
-          <tr><td>Widget</td><td>Personal</td></tr>
+          <tr><td>Shared display (Public), guest</td><td>Public</td></tr>
+          <tr><td>Kitchen fridge, Lock Screen, StandBy, household member phone</td><td>Household</td></tr>
+          <tr><td>Home-screen widget</td><td>Personal</td></tr>
           <tr><td>Unlocked phone</td><td>Private</td></tr>
           <tr><td>Vault on the phone, after Face ID or the passcode</td><td>Sealed, for five minutes</td></tr>
           <tr><td>Agent key</td><td>Personal. Private only while your grant for that one key is open. Never Sealed.</td></tr>
-          <tr><td>Guest</td><td>Public</td></tr>
         </tbody>
       </table></div>
       <p>Hide on a phone drops that phone to Public until you clear it. Hide deletes nothing.</p>
@@ -348,12 +360,48 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
       <ul class="points">
         <li>Add a calendar on the phone, in Settings, Calendars.</li>
         <li>For Google Calendar, use the "Secret address in iCal format" of the calendar.</li>
-        <li>Each calendar has its own tier.</li>
+        <li>Each calendar has its own tier. Personal calendars stay off Lock, StandBy, and the fridge.</li>
+        <li>Shared family lists in Apple Reminders can mirror into HMN as Household lists for the evening fridge List pane. Reminders stays the source of truth.</li>
         <li>A mirrored event is accepted with no review, unless you set that calendar to Review.</li>
         <li>The address is a secret. HMN does not show it in a response or in an error.</li>
         <li>Set a calendar that another person controls to Review, or to a tier above the shared display.</li>
       </ul>
       <p class="more">Full document: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/RUNNING.md">docs/RUNNING.md</a></p>
+    </section>
+
+    <section id="household">
+      <h2>Household</h2>
+      <p>Household is the tier for the people who live in the home. The kitchen fridge, Lock Screen, and StandBy read it. A guest and a Public display do not.</p>
+      <ul class="points">
+        <li>On the Mac menu, Family phones makes a pairing code and QR for a Partner or a Child.</li>
+        <li>A partner reads Household, and the Family area at Private on the phone. A child reads Household.</li>
+        <li>A member's phone shows Home, Lists, and Family — not the owner's tabs.</li>
+        <li>The fridge shows four household screens by time of day, with a seven-day strip of day letters, dates, and dots.</li>
+      </ul>
+      <p class="more">Full documents: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/ONTOLOGY.md">docs/ONTOLOGY.md</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/TRMNL.md">docs/TRMNL.md</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/UX.md">docs/UX.md</a></p>
+    </section>
+
+    <section id="capture">
+      <h2>Capture</h2>
+      <p>Capture is how a note, a task, a link, a photo, or a receipt enters HMN. Nothing is filed until you, or an approved proposal, place it.</p>
+      <ul class="points">
+        <li>On the phone: Capture, or the share sheet. Photo and receipt bytes are kept (capped). Inbox lists names only until you file a note.</li>
+        <li>On the Mac menu: Desk capture sends to the inbox without opening the phone.</li>
+        <li>Travel: booking text, or <code>#trip</code> / <code>#travel</code>, can suggest a Household trip for the fridge and Lock, without confirmation codes in the title.</li>
+      </ul>
+      <p class="more">Full document: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/UX.md">docs/UX.md</a></p>
+    </section>
+
+    <section id="whatsapp">
+      <h2>WhatsApp</h2>
+      <p>HMN can read chosen chats from the local WhatsApp for Mac database on the mini. It copies the database and reads the copy, so WhatsApp's files are not changed.</p>
+      <ul class="points">
+        <li>It is off until you choose chats. A chosen chat is Personal, Private, or Sealed (Private by default).</li>
+        <li>Findings from chosen chats wait in Review. No worker reads chats yet.</li>
+        <li>Only the owner, on a surface that can see Private, can list or choose chats.</li>
+        <li>If macOS does not allow the server to read the database, the status says so.</li>
+      </ul>
+      <p class="more">Full document: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/WHATSAPP.md">docs/WHATSAPP.md</a></p>
     </section>
 
     <section id="workers">
@@ -367,7 +415,7 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
           <tr><td>Triage</td><td>A task, a person, or a link, from a note in the inbox.</td></tr>
           <tr><td>People</td><td>A birthday, an anniversary, or a note that it has been a while.</td></tr>
           <tr><td>Fixtures</td><td>A "What to watch" note, with no results.</td></tr>
-          <tr><td>Goals</td><td>One next step.</td></tr>
+          <tr><td>Goals</td><td>One next step. In December, a year-note proposal when the year note is missing.</td></tr>
         </tbody>
       </table></div>
       <h3>Three ways to run a worker</h3>
@@ -380,15 +428,26 @@ deploy/hmn status</pre><button type="button" id="copy-install" data-copy="cmd-in
       <p class="more">Full documents: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/MODELS.md">docs/MODELS.md</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/LOCAL-MODELS.md">docs/LOCAL-MODELS.md</a></p>
     </section>
 
+    <section id="goals">
+      <h2>Goals</h2>
+      <p>Goals sit in a year cycle. The Year view holds your note for the year, the goals, finished projects, and what is still open — no streaks and no comparison with another year.</p>
+      <ul class="points">
+        <li>In December the Goals worker can propose writing the year note when it is missing.</li>
+        <li>Numeric progress shows only where real numbers exist.</li>
+      </ul>
+      <p class="more">Full document: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/GOALS.md">docs/GOALS.md</a></p>
+    </section>
+
     <section id="display">
       <h2>A shared display</h2>
-      <p>A TRMNL e-ink display on your home network can show HMN. It shows Public rows only. The server draws the image on your Mac, and it gets nothing from TRMNL.</p>
-      <figure class="eink"><div class="frame"><img src="img/display-upcoming.png" width="800" height="480" loading="lazy" alt="The image for a shared e-ink display. It shows a football match and a race that are coming up."></div></figure>
+      <p>A TRMNL e-ink display on your home network can show HMN. Claim it at Public for a visitor deck, or at Household for the kitchen fridge. The server draws the image on your Mac, and it gets nothing from TRMNL.</p>
+      <figure class="eink"><div class="frame"><img src="img/display-fridge.png" width="800" height="480" loading="lazy" alt="The kitchen fridge at Household: four cards and a seven-day strip with day letters and dots."></div></figure>
+      <figure class="eink"><div class="frame"><img src="img/display-upcoming.png" width="800" height="480" loading="lazy" alt="A Public shared display. Garden cards show what is coming up, for example a race to watch."></div></figure>
       <ol class="steps">
         <li>Point the display at <code>https://&lt;your Mac&gt;:8787</code>. The panel shows an id of six characters.</li>
         <li>Claim that id on the Mac. The display gets its own key.</li>
       </ol>
-      <p>The key of a display reads Public only. It is not the owner key. You can revoke one display and leave the others.</p>
+      <p>Each display key reads Public or Household, as claimed. It is not the owner key. You can revoke one display and leave the others.</p>
       <p class="more">Full document: <a href="https://github.com/hmn-tools/HMN/blob/main/docs/TRMNL.md">docs/TRMNL.md</a></p>
     </section>
 
@@ -485,12 +544,17 @@ HMN_INSECURE_DEV_KEK=1 HMN_DATA_DIR=/tmp/hmn-trial HMN_HOST=127.0.0.1 bun src/in
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/STRATEGY.md">STRATEGY</a></td><td>Where HMN sits among other software, and the decisions.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/SECURITY.md">SECURITY</a></td><td>What is enforced, the threat model, and the risks that remain.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/SCHEMA.md">SCHEMA</a></td><td>The data model, the API, the MCP tools, and the rules.</td></tr>
-          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/UX.md">UX</a></td><td>The screens and their text.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/UX.md">UX</a></td><td>Garden screens, Today pages, Find, fridge, and copy.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/CONNECT-AN-AGENT.md">CONNECT-AN-AGENT</a></td><td>How to connect an agent, and what it can rely on.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/EXTERNAL-AGENTS.md">EXTERNAL-AGENTS</a></td><td>An agent away from your Mac, and a guest.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/MAC-MINI.md">MAC-MINI</a></td><td>The install, the menu bar app, and the daily commands.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/RUNNING.md">RUNNING</a></td><td>A run from the source, Docker, <code>curl</code>, the first run, and the plugins.</td></tr>
-          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/TAILSCALE.md">TAILSCALE</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/TRMNL.md">TRMNL</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/MODELS.md">MODELS</a></td><td>The phone away from home, the display, and the models.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/TAILSCALE.md">TAILSCALE</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/TRMNL.md">TRMNL</a></td><td>The phone away from home, and the display (Public or Household fridge).</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/MODELS.md">MODELS</a>, <a href="https://github.com/hmn-tools/HMN/blob/main/docs/LOCAL-MODELS.md">LOCAL-MODELS</a></td><td>Workers, cloud caps, and local Ollama models with a rules fallback.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/GOALS.md">GOALS</a></td><td>The year cycle, the year note, and goal progress.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/WHATSAPP.md">WHATSAPP</a></td><td>Read-only local WhatsApp for Mac: chosen chats only.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/ONTOLOGY.md">ONTOLOGY</a></td><td>Areas, roles, household members, and the graph.</td></tr>
+          <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/SHORTCUTS.md">SHORTCUTS</a></td><td>iOS Shortcuts into Capture and HMN.</td></tr>
           <tr><td><a href="https://github.com/hmn-tools/HMN/blob/main/docs/ROADMAP.md">ROADMAP</a></td><td>What is built, what is open, and the order.</td></tr>
         </tbody>
       </table></div>

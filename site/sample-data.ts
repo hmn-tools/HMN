@@ -42,6 +42,7 @@ const link = (from_id: string, rel: string, to_id: string, options?: Options) =>
 
 // People and things.
 await add("person", { id: "person_mara", title: "Mara", kind: "other" });
+await add("person", { id: "person_rio", title: "Rio", kind: "child", area_id: "area_family" });
 await add("person", { id: "person_jo", title: "Jo", kind: "other" });
 await add("place", { id: "place_osteria", title: "Osteria Nove", kind: "other" });
 await add("project", { id: "project_kitchen", title: "Kitchen repaint", status: "active", area_id: "area_home" });
@@ -50,7 +51,7 @@ await add("goal", { id: "goal_run", title: "Run a half marathon in March", statu
 // Today. One more task, and a shorter title for the garage.
 await call("PATCH", "/api/v1/task/task_garage", { title: "Reply to the garage" });
 await add("task", { id: "task_deposit", title: "Pay the school trip deposit", status: "open", kind: "task", due_at: "2026-11-11T07:00:00.000Z", area_id: "area_family" });
-await link("task_deposit", "about", "person_yves");
+await link("task_deposit", "about", "person_rio");
 
 // The days after today.
 await add("task", { id: "task_cake", title: "Order the cake for Sam", status: "open", kind: "task", due_at: "2026-11-12", area_id: "area_family" });
